@@ -2,11 +2,10 @@
  * `repos` against the mock, through the built CLI (dist/cli.js), and the
  * list it writes against a chant binary.
  *
- * The last block runs `chant workspace check --forge-repos` with the binary
- * named by CHANT_BIN, which must be a chant that reads Azure DevOps
- * repository URLs (the key `dev.azure.com/{org}/{project}/_git/{repo}`). It
- * skips when the variable is unset, because the chant this repository pins
- * compares Azure DevOps URLs as written and cannot match an SSH member.
+ * The last block runs `chant workspace check --forge-repos` with the pinned
+ * chant, which reads Azure DevOps repository URLs by the key
+ * `dev.azure.com/{org}/{project}/_git/{repo}`, so an SSH member matches the
+ * HTTPS URL in the list. Set CHANT_BIN to run it against another binary.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -125,9 +124,9 @@ describe("repos pages through projects", () => {
   });
 });
 
-const CHANT_BIN = process.env.CHANT_BIN;
+const CHANT_BIN = process.env.CHANT_BIN ?? join(fileURLToPath(new URL("..", import.meta.url)), "node_modules", ".bin", "chant");
 
-describe.skipIf(!CHANT_BIN)(`chant workspace check --forge-repos on the written list${CHANT_BIN ? "" : " (skipped: CHANT_BIN is unset; set it to a chant that reads Azure DevOps URLs)"}`, () => {
+describe("chant workspace check --forge-repos on the written list", () => {
   /** An org workspace: one HTTPS member, one SSH member, and whatever else `extra` adds. */
   function workspace(urls: Record<string, string>): string {
     const root = mkdtempSync(join(tmpdir(), "adw-chant-"));
@@ -138,7 +137,7 @@ describe.skipIf(!CHANT_BIN)(`chant workspace check --forge-repos on the written 
 
   async function check(root: string, list: string) {
     try {
-      const { stdout, stderr } = await run(CHANT_BIN!, ["workspace", "check", "--forge-repos", list], { cwd: root, env: { ...process.env } });
+      const { stdout, stderr } = await run(CHANT_BIN, ["workspace", "check", "--forge-repos", list], { cwd: root, env: { ...process.env } });
       return { code: 0, text: stdout + stderr };
     } catch (err) {
       const e = err as { code?: number; stdout?: string; stderr?: string };
