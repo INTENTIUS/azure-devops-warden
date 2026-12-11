@@ -92,10 +92,10 @@ describe("reconcile exit codes", () => {
   });
 
   it("3 when one scope fails; the other scopes still run", async () => {
-    const policy = "orgs:\n  acme:\n    projects:\n      Platform:\n        pipelineSettings: { a: 1 }\n      Payments:\n        pipelineSettings: { a: 1 }\n";
+    const policy = "orgs:\n  acme:\n    projects:\n      Platform:\n        pipelineSettings: { enforceJobAuthScope: true }\n      Payments:\n        pipelineSettings: { enforceJobAuthScope: true }\n";
     const r = await reconcile([...CONNECT, "--mode", "apply"], {
       cwd: dir({ "governance.yml": policy }),
-      routes: { [SETTINGS]: new AzureDevOpsApiError("GET Platform/_apis/build/generalsettings returned 500", 500, "GET", "x"), "GET Payments/_apis/build/generalsettings": { a: 2 } },
+      routes: { [SETTINGS]: new AzureDevOpsApiError("GET Platform/_apis/build/generalsettings returned 500", 500, "GET", "x"), "GET Payments/_apis/build/generalsettings": { enforceJobAuthScope: false } },
     });
     expect(r.code).toBe(3);
     expect(r.stderr).toContain("returned 500 (fake-settings in project:acme/Platform)");

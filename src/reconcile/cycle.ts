@@ -67,6 +67,8 @@ export interface CycleDiff {
   entries: ChangeSetEntry[];
   /** Live objects per deletable type the diff walked, keyed like `resourceType`: the removal cap's denominators. */
   managedCounts: Record<string, number>;
+  /** Lines the run prints as warnings: something the cycle reports and does not change. */
+  warnings?: string[];
 }
 
 /** A request a cycle sends with POST to read, such as a query endpoint. Listed in the cycle's row in CYCLES.md. */

@@ -67,6 +67,8 @@ export interface RunReconcileOptions {
 export interface WardenCycleResult extends CycleResult {
   scopeKind: Scope["kind"];
   lines: PlanLine[];
+  /** What the cycle reports and does not change, such as a public project. Printed as `warning:` lines. */
+  warnings: string[];
 }
 
 export interface WardenReconcileResult {
@@ -131,6 +133,7 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
     }
 
     const changeSets: ChangeSet[] = [];
+    const warned: string[][] = [];
     const at = (scopeId: string): Declared => declared.get(scopeId)!;
     const core: CoreCycle<AzureDevOpsClient, Declared, unknown> = {
       name: cycle.name,
@@ -151,7 +154,8 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
       diff: (scopeId, d, live) => {
         const owned = ownedIn(opts.config, d.scope);
         const isOwned = (type: string): boolean => owned.includes(type) && (cycle.ownedTypes as readonly string[]).includes(type);
-        const { entries, managedCounts } = cycle.diff(d.desired, live, { scope: d.scope, isOwned });
+        const { entries, managedCounts, warnings } = cycle.diff(d.desired, live, { scope: d.scope, isOwned });
+        warned.push(warnings ?? []);
         const cs: ChangeSet = {
           org: scopeId,
           entries: entries.filter((e) => e.kind !== "delete" || isOwned(e.resourceType)),
@@ -172,7 +176,7 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
       const lines = cs.entries.flatMap((e) =>
         entryLines(scope.id, cycle.name, e, (field) => cycle.fieldPath(scope, e, field), opts.provenance),
       );
-      out.cycles.push({ ...cr, scopeKind: scope.kind, lines });
+      out.cycles.push({ ...cr, scopeKind: scope.kind, lines, warnings: warned[i] ?? [] });
       out.changeSets.push(cs);
     });
     out.errored.push(...result.errored);

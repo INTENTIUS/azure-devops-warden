@@ -36,8 +36,29 @@
     },
     "PipelineSettingsConfig": {
       "type": "object",
-      "description": "A project's pipeline settings. Open until the pipeline-settings cycle defines its fields.",
-      "x-section-open": "pipeline-settings"
+      "description": "A project's pipeline settings: the booleans of the build general settings API, under its names.",
+      "additionalProperties": false,
+      "properties": {
+        "auditEnforceSettableVar": { "type": "boolean", "description": "Write an audit log entry when a run is queued with variables that are not settable at queue time." },
+        "buildsEnabledForForks": { "type": "boolean", "description": "Let forked repositories build pull requests." },
+        "disableClassicBuildPipelineCreation": { "type": "boolean", "description": "Disable the creation of classic build pipelines." },
+        "disableClassicPipelineCreation": { "type": "boolean", "description": "Disable the creation of classic pipelines." },
+        "disableClassicReleasePipelineCreation": { "type": "boolean", "description": "Disable the creation of classic release pipelines." },
+        "enableShellTasksArgsSanitizing": { "type": "boolean", "description": "Sanitize the arguments of shell tasks." },
+        "enableShellTasksArgsSanitizingAudit": { "type": "boolean", "description": "Turn on the preview (audit) mode of shell task argument sanitizing." },
+        "enforceJobAuthScope": { "type": "boolean", "description": "Reduce the access scope of all non-release pipelines to the current project." },
+        "enforceJobAuthScopeForForks": { "type": "boolean", "description": "Enforce the job authorization scope for builds of forked repositories." },
+        "enforceJobAuthScopeForReleases": { "type": "boolean", "description": "Reduce the access scope of all release pipelines to the current project." },
+        "enforceNoAccessToSecretsFromForks": { "type": "boolean", "description": "Withhold secrets from builds of forked repositories." },
+        "enforceReferencedRepoScopedToken": { "type": "boolean", "description": "Limit the access of all pipelines to the repositories the pipeline names." },
+        "enforceSettableVar": { "type": "boolean", "description": "Allow only variables marked settable at queue time to be set when a run is queued." },
+        "forkProtectionEnabled": { "type": "boolean", "description": "Turn on the protections for building pull requests from forks, project-wide." },
+        "isCommentRequiredForPullRequest": { "type": "boolean", "description": "Require a comment before a build runs on any pull request." },
+        "publishPipelineMetadata": { "type": "boolean", "description": "Let pipelines record metadata." },
+        "requireCommentsForNonTeamMemberAndNonContributors": { "type": "boolean", "description": "Require a comment before a build runs on a pull request from a non-team member who is not a contributor." },
+        "requireCommentsForNonTeamMembersOnly": { "type": "boolean", "description": "Require a comment before a build runs on a pull request from a non-team member." },
+        "statusBadgesArePrivate": { "type": "boolean", "description": "Keep anonymous users out of the status badge API of all pipelines." }
+      }
     },
     "BranchPolicyConfig": {
       "type": "object",
@@ -64,7 +85,8 @@
       "additionalProperties": false,
       "properties": {
         "previously": { "type": "string", "description": "The repository's former name; a rename is planned as an update" },
-        "defaultBranch": { "type": "string" },
+        "defaultBranch": { "type": "string", "description": "Default branch; main is sent as refs/heads/main" },
+        "archived": { "type": "boolean", "description": "True disables the repository (isDisabled)" },
         "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } }
       }
     },
@@ -73,6 +95,8 @@
       "additionalProperties": false,
       "properties": {
         "previously": { "type": "string", "description": "The project's former name; a rename is planned as an update" },
+        "description": { "type": "string" },
+        "create": { "type": "boolean", "description": "Create the project when it does not exist" },
         "pipelineSettings": { "$ref": "#/$defs/PipelineSettingsConfig" },
         "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
         "repos": { "type": "object", "additionalProperties": { "$ref": "#/$defs/RepoConfig" } },

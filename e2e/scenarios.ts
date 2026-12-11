@@ -30,3 +30,8 @@ export async function listRepos(client: AzureDevOpsClient, budget: RateBudget, p
   const repos = await client.list<RepoSummary>("repositories", projectPath(project, "_apis/git/repositories"), budget);
   return { projectId, repos };
 }
+
+/** Read a project's pipeline settings: the booleans of `build/generalsettings`. */
+export async function readPipelineSettings(client: AzureDevOpsClient, budget: RateBudget, project: string): Promise<Record<string, boolean>> {
+  return client.get<Record<string, boolean>>("buildGeneralSettings", projectPath(project, "_apis/build/generalsettings"), budget);
+}

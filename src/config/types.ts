@@ -45,9 +45,49 @@ export interface AgentPoolConfig {
   [field: string]: unknown;
 }
 
-/** A project's pipeline settings. Fields: the pipeline-settings cycle. */
+/**
+ * A project's pipeline settings: the booleans of `{project}/_apis/build/generalsettings`,
+ * under the API's own names. A field left out is not managed.
+ */
 export interface PipelineSettingsConfig {
-  [field: string]: unknown;
+  /** Write an audit log entry when a run is queued with variables that are not settable at queue time. */
+  auditEnforceSettableVar?: boolean;
+  /** Let forked repositories build pull requests. */
+  buildsEnabledForForks?: boolean;
+  /** Disable the creation of classic build pipelines. */
+  disableClassicBuildPipelineCreation?: boolean;
+  /** Disable the creation of classic pipelines. */
+  disableClassicPipelineCreation?: boolean;
+  /** Disable the creation of classic release pipelines. */
+  disableClassicReleasePipelineCreation?: boolean;
+  /** Sanitize the arguments of shell tasks. */
+  enableShellTasksArgsSanitizing?: boolean;
+  /** Turn on the preview (audit) mode of shell task argument sanitizing. */
+  enableShellTasksArgsSanitizingAudit?: boolean;
+  /** Reduce the access scope of all non-release pipelines to the current project. */
+  enforceJobAuthScope?: boolean;
+  /** Enforce the job authorization scope for builds of forked repositories. */
+  enforceJobAuthScopeForForks?: boolean;
+  /** Reduce the access scope of all release pipelines to the current project. */
+  enforceJobAuthScopeForReleases?: boolean;
+  /** Withhold secrets from builds of forked repositories. */
+  enforceNoAccessToSecretsFromForks?: boolean;
+  /** Limit the access of all pipelines to the repositories the pipeline names. */
+  enforceReferencedRepoScopedToken?: boolean;
+  /** Allow only variables marked settable at queue time to be set when a run is queued. */
+  enforceSettableVar?: boolean;
+  /** Turn on the protections for building pull requests from forks, project-wide. */
+  forkProtectionEnabled?: boolean;
+  /** Require a comment before a build runs on any pull request. */
+  isCommentRequiredForPullRequest?: boolean;
+  /** Let pipelines record metadata. */
+  publishPipelineMetadata?: boolean;
+  /** Require a comment before a build runs on a pull request from a non-team member who is not a contributor. */
+  requireCommentsForNonTeamMemberAndNonContributors?: boolean;
+  /** Require a comment before a build runs on a pull request from a non-team member. */
+  requireCommentsForNonTeamMembersOnly?: boolean;
+  /** Keep anonymous users out of the status badge API of all pipelines. */
+  statusBadgesArePrivate?: boolean;
 }
 
 /** One branch policy, on a project or on a repository. Fields: the branch-policies cycle. */
@@ -78,8 +118,10 @@ export interface VariableGroupConfig {
 export interface RepoConfig {
   /** The repository's former name. A pending delete of that name and a create of this one collapse into a rename. */
   previously?: string;
-  /** Default branch. Read by the projects and repos cycle. */
+  /** Default branch, as `main` or `refs/heads/main`; it is sent as `refs/heads/main`. */
   defaultBranch?: string;
+  /** True disables the repository (`isDisabled` in the API): it stays, and no one can read or push to it. */
+  archived?: boolean;
   /** Branch policies scoped to this repository. */
   branchPolicies?: BranchPolicyConfig[];
 }
@@ -88,6 +130,10 @@ export interface RepoConfig {
 export interface ProjectConfig {
   /** The project's former name. A pending delete of that name and a create of this one collapse into a rename. */
   previously?: string;
+  /** The project's description. */
+  description?: string;
+  /** True creates the project when it does not exist. Otherwise a missing declared project is an error. */
+  create?: boolean;
   pipelineSettings?: PipelineSettingsConfig;
   /** Project-wide branch policies: they apply to every repository. */
   branchPolicies?: BranchPolicyConfig[];

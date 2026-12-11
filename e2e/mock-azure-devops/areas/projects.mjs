@@ -3,11 +3,14 @@
  * shaped as `TeamProjectReference` in the 7.1 reference.
  *
  * The list documents `$top`, `$skip`, `continuationToken` and `stateFilter`,
- * so it pages either way. Project create and update are asynchronous
- * operations in the reference; they are added by the projects cycle.
+ * so it pages either way. Project create (POST, 202) and update (PATCH, 200)
+ * answer with an operation reference; the change is made when the operation
+ * (see operations.mjs) succeeds. The update takes name, abbreviation and
+ * description, as the reference says; `visibility` in the body is ignored.
  */
 
-import { list, notFound, ok } from "../http.mjs";
+import { badRequest, error, list, notFound, ok } from "../http.mjs";
+import { startOperation } from "./operations.mjs";
 
 export function projectRef(org, p) {
   return {
@@ -67,6 +70,51 @@ export default {
   },
 
   routes: [
+    {
+      method: "POST",
+      path: "_apis/projects",
+      area: "projects",
+      handle(ctx) {
+        const b = ctx.body ?? {};
+        if (typeof b.name !== "string" || b.name === "") return badRequest("A project name is required.");
+        if (findProject(ctx.org, b.name)) return error(409, `TF200019: The following project already exists on the Azure DevOps Server: ${b.name}.`, "ProjectAlreadyExistsException");
+        const ref = startOperation(ctx.org, ctx, () => {
+          if (findProject(ctx.org, b.name)) return;
+          const id = ctx.newId();
+          ctx.org.projects.set(id, {
+            id,
+            name: b.name,
+            description: b.description ?? "",
+            visibility: "private",
+            state: "wellFormed",
+            revision: 1,
+            lastUpdateTime: ctx.now(),
+          });
+        });
+        return ok(ref, 202);
+      },
+    },
+    {
+      method: "PATCH",
+      path: "_apis/projects/{projectId}",
+      area: "projects",
+      handle(ctx) {
+        const p = findProject(ctx.org, ctx.params.projectId);
+        if (!p) return notFound(`TF200016: The following project does not exist: ${ctx.params.projectId}.`);
+        const b = ctx.body ?? {};
+        if (typeof b.name === "string" && b.name.toLowerCase() !== p.name.toLowerCase() && findProject(ctx.org, b.name)) {
+          return error(409, `TF200019: The following project already exists on the Azure DevOps Server: ${b.name}.`, "ProjectAlreadyExistsException");
+        }
+        const ref = startOperation(ctx.org, ctx, () => {
+          if (typeof b.name === "string") p.name = b.name;
+          if (typeof b.description === "string") p.description = b.description;
+          if (typeof b.abbreviation === "string") p.abbreviation = b.abbreviation;
+          p.revision += 1;
+          p.lastUpdateTime = ctx.now();
+        });
+        return ok(ref);
+      },
+    },
     {
       method: "GET",
       path: "_apis/projects",

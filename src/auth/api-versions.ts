@@ -54,6 +54,8 @@ export const API_AREAS = {
   projects: { host: "dev", version: "7.1", preview: false, paging: "top-skip", reference: `${REF}/core/projects/list?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/git/repositories`. Documents no paging parameter. */
   repositories: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/git/repositories/list?view=azure-devops-rest-7.1` },
+  /** `_apis/operations/{operationId}`, polled after a project create or update. */
+  operations: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/operations/operations/get?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/build/generalsettings`. */
   buildGeneralSettings: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/build/general-settings/get?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/policy/configurations`. Documents `$top` and `continuationToken`. */

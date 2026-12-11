@@ -12,5 +12,12 @@
  */
 
 import type { AnyCycle } from "../reconcile/cycle.js";
+import { pipelineSettingsCycle } from "./pipeline-settings.js";
+import { projectsCycle } from "./projects.js";
+import { reposCycle } from "./repos.js";
 
-export const CYCLE_REGISTRY: Record<string, AnyCycle> = {};
+export const CYCLE_REGISTRY: Record<string, AnyCycle> = {
+  [projectsCycle.name]: projectsCycle,
+  [reposCycle.name]: reposCycle,
+  [pipelineSettingsCycle.name]: pipelineSettingsCycle,
+};

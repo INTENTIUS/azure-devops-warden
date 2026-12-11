@@ -7,6 +7,7 @@
 
 import type { Env } from "../auth/options.js";
 import { reconcileCommand } from "./reconcile.js";
+import { reposCommand } from "./repos.js";
 
 export interface Output {
   write(text: string): unknown;
@@ -31,7 +32,9 @@ export interface Command {
 }
 
 const reconcile = reconcileCommand();
+const repos = reposCommand();
 
 export const COMMAND_REGISTRY: Record<string, Command> = {
   [reconcile.name]: reconcile,
+  [repos.name]: repos,
 };

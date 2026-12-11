@@ -110,8 +110,10 @@ describe("the built CLI", () => {
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("dry run (nothing is written) for organization acme");
-    // No cycle is registered yet, so no section is read and nothing is sent.
-    expect(await mock.control.log()).toEqual([]);
+    // The policy declares projects and repos, so the projects and repos cycles read, and only read.
+    const log = (await mock.control.log()) as Array<{ method: string }>;
+    expect(log.length).toBeGreaterThan(0);
+    expect(log.every((e) => e.method === "GET")).toBe(true);
   });
 
   it("reconcile without --org or --token-env exits 2 naming the flag, and sends nothing", async () => {
@@ -180,7 +182,6 @@ describe("reconcile with a cycle, against the mock", () => {
 
   // `--plan-json` is INTENTIUS/chant#5610. The token is already kept out of
   // stdout and stderr; the tests above check both after a 401.
-  it.todo("reconcile --plan-json output and stderr never contain the token (#5610)");
 
   it("drift: apply, change on the mock, dry run shows drift and sends no write, apply, dry run is empty", async () => {
     const cwd = policyDir(POLICY);

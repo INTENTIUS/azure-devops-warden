@@ -9,6 +9,7 @@
  *   3  a cycle errored, a change failed, or the request budget ran out
  */
 
+import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { budgetSpentMessage, exitCodeOf } from "../auth/errors.js";
 import { CONNECTION_FLAGS_HELP, parseConnectionFlags, type Connection } from "../auth/options.js";
@@ -20,6 +21,7 @@ import type { GovernanceConfig } from "../config/types.js";
 import { CYCLE_REGISTRY } from "../cycles/registry.js";
 import type { AnyCycle } from "../reconcile/cycle.js";
 import { formatPlanLine } from "../reconcile/plan.js";
+import { defaultMemberName, planPart } from "../reconcile/plan-part.js";
 import { runReconcile, type WardenReconcileResult } from "../reconcile/runner.js";
 import type { Command, CommandIO } from "./registry.js";
 
@@ -44,6 +46,10 @@ export interface ReconcileArgs {
   /** In (0, 1]; absent leaves chant's 0.25. */
   removalCapFraction?: number;
   allowGuardrailOverride: boolean;
+  /** `--plan-json`; the file the plan is written to as a chant change-set part. */
+  planJson?: string;
+  /** `--member`; the workspace member the part names. Absent uses the policy directory's name. */
+  member?: string;
 }
 
 export const RECONCILE_HELP = [
@@ -58,6 +64,8 @@ export const RECONCILE_HELP = [
   "  --cycles <a,b>                  Run only these cycles (default: all)",
   "  --removal-cap-fraction <f>      Largest fraction, in (0, 1], of one type's live objects an apply may delete (default 0.25)",
   "  --allow-guardrail-override      Apply a plan a guardrail blocked",
+  "  --plan-json <file>              Write the plan as a chant change-set part (dry run only)",
+  "  --member <name>                 Member the part names (default: the policy file's directory name); needs --plan-json",
   "",
   "Connection:",
   CONNECTION_FLAGS_HELP,
@@ -119,9 +127,24 @@ export function parseReconcileArgs(argv: readonly string[]): ReconcileArgs {
         if (eq > 0) throw new ReconcileArgError("--allow-guardrail-override takes no value");
         args.allowGuardrailOverride = true;
         break;
+      case "--plan-json":
+        args.planJson = value();
+        break;
+      case "--member": {
+        const v = value();
+        if (v.trim() === "") throw new ReconcileArgError("--member requires a non-empty name");
+        args.member = v;
+        break;
+      }
       default:
         throw new ReconcileArgError(`unknown flag for reconcile: ${flag}. Run ${BIN} reconcile --help for the flags.`);
     }
+  }
+  if (args.planJson !== undefined && args.mode === "apply") {
+    throw new ReconcileArgError("--plan-json writes a plan without applying it; it cannot be combined with --mode apply");
+  }
+  if (args.member !== undefined && args.planJson === undefined) {
+    throw new ReconcileArgError("--member names the member of the --plan-json part; give it with --plan-json");
   }
   return args;
 }
@@ -201,6 +224,12 @@ async function runReconcileCommand(argv: string[], io: CommandIO, deps: Reconcil
     return fail(2, `${configPath}: ${errMsg(err)}`);
   }
 
+  let member: string | undefined;
+  if (args.planJson !== undefined) {
+    member = args.member ?? defaultMemberName(configPath);
+    if (member === undefined) return fail(2, `cannot name the member from "${configPath}"'s directory; give --member <name>`);
+  }
+
   const client = (deps.client ?? clientFromConnection)(connection);
   let result: WardenReconcileResult;
   try {
@@ -216,6 +245,15 @@ async function runReconcileCommand(argv: string[], io: CommandIO, deps: Reconcil
     });
   } catch (err) {
     return fail(exitCodeOf(err) ?? 3, `reconcile failed: ${errMsg(err)}`);
+  }
+
+  if (args.planJson !== undefined) {
+    const part = planPart({ member: member!, changeSets: result.changeSets, errored: result.errored, deferred: result.deferred });
+    try {
+      writeFileSync(resolve(io.cwd, args.planJson), `${JSON.stringify(part, null, 2)}\n`, "utf-8");
+    } catch (err) {
+      return fail(3, `failed to write the plan to "${args.planJson}": ${errMsg(err)}`);
+    }
   }
 
   for (const other of scoped.others) io.stdout.write(`orgs.${other} is not reconciled in this run: --org names ${connection.organization}\n`);
@@ -234,6 +272,7 @@ export function report(result: WardenReconcileResult, args: ReconcileArgs, conne
     const { create, update, delete: del } = cr.counts;
     out(create + update + del === 0 ? `${where}: no changes` : `${where}: ${create} to create, ${update} to update, ${del} to delete`);
     for (const line of cr.lines) out(formatPlanLine(line));
+    for (const w of cr.warnings) out(`${where}: warning: ${w}`);
     if (!cr.guardrails.ok) {
       const why = cr.guardrails.diagnostics.map((d) => d.message).join("; ");
       if (cr.guardrailBlocked) out(`${where}: blocked by a guardrail, nothing applied: ${why} ${OVERRIDE}.`);

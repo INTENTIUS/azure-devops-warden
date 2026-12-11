@@ -338,11 +338,14 @@ export function createClient(opts: ClientOptions): AzureDevOpsClient {
     list,
     async projectId(name: string, budget: RateBudget): Promise<string> {
       const key = name.toLowerCase();
-      if (projectIds.size === 0) {
+      // Read once per run, and again on a miss: a project created or renamed in this run is not in the first read.
+      let id = projectIds.get(key);
+      if (id === undefined) {
         const projects = await list<{ id: string; name: string }>("projects", "_apis/projects", budget);
+        projectIds.clear();
         for (const p of projects) projectIds.set(p.name.toLowerCase(), p.id);
+        id = projectIds.get(key);
       }
-      const id = projectIds.get(key);
       if (id === undefined) {
         throw new AzureDevOpsApiError(`project '${name}' was not found in organization '${org}'`, 404, "GET", "_apis/projects");
       }
@@ -350,14 +353,15 @@ export function createClient(opts: ClientOptions): AzureDevOpsClient {
     },
     async repositoryId(project: string, name: string, budget: RateBudget): Promise<string> {
       const pkey = project.toLowerCase();
-      let repos = repoIds.get(pkey);
-      if (repos === undefined) {
+      let id = repoIds.get(pkey)?.get(name.toLowerCase());
+      if (id === undefined) {
+        // Read once per project, and again on a miss: a repository created or renamed in this run is not in the first read.
         const path = projectPath(project, "_apis/git/repositories");
         const list_ = await list<{ id: string; name: string }>("repositories", path, budget);
-        repos = new Map(list_.map((r) => [r.name.toLowerCase(), r.id]));
+        const repos = new Map(list_.map((r) => [r.name.toLowerCase(), r.id]));
         repoIds.set(pkey, repos);
+        id = repos.get(name.toLowerCase());
       }
-      const id = repos.get(name.toLowerCase());
       if (id === undefined) {
         throw new AzureDevOpsApiError(`repository '${name}' was not found in project '${project}' of organization '${org}'`, 404, "GET", "_apis/git/repositories");
       }

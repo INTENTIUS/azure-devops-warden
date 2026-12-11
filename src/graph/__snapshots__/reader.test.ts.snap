@@ -1,0 +1,208 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`readGovernance > the IR is held as a snapshot 1`] = `
+{
+  "edges": [
+    {
+      "from": "project/acme/Platform",
+      "kind": "ref",
+      "to": "org/acme",
+      "viaAttr": "org",
+    },
+    {
+      "from": "policy/acme/Platform/*/minimum-reviewers",
+      "kind": "ref",
+      "to": "project/acme/Platform",
+      "viaAttr": "branchPolicies",
+    },
+    {
+      "from": "repo/acme/Platform/api",
+      "kind": "ref",
+      "to": "project/acme/Platform",
+      "viaAttr": "project",
+    },
+    {
+      "from": "policy/acme/Platform/api/build",
+      "kind": "ref",
+      "to": "repo/acme/Platform/api",
+      "viaAttr": "branchPolicies",
+    },
+    {
+      "from": "connection/acme/Platform/deploy",
+      "kind": "ref",
+      "to": "project/acme/Platform",
+      "viaAttr": "serviceConnections",
+    },
+    {
+      "from": "environment/acme/Platform/prod",
+      "kind": "ref",
+      "to": "project/acme/Platform",
+      "viaAttr": "environments",
+    },
+    {
+      "from": "project/acme/Payments",
+      "kind": "ref",
+      "to": "org/acme",
+      "viaAttr": "org",
+    },
+    {
+      "from": "repo/acme/Payments/api",
+      "kind": "ref",
+      "to": "project/acme/Payments",
+      "viaAttr": "project",
+    },
+  ],
+  "groups": {
+    "byLexicon": {
+      "azure-devops-warden": [
+        "org/acme",
+        "project/acme/Platform",
+        "policy/acme/Platform/*/minimum-reviewers",
+        "repo/acme/Platform/api",
+        "policy/acme/Platform/api/build",
+        "connection/acme/Platform/deploy",
+        "environment/acme/Platform/prod",
+        "project/acme/Payments",
+        "repo/acme/Payments/api",
+      ],
+    },
+    "byStack": {
+      "acme": [
+        "org/acme",
+        "project/acme/Platform",
+        "policy/acme/Platform/*/minimum-reviewers",
+        "repo/acme/Platform/api",
+        "policy/acme/Platform/api/build",
+        "connection/acme/Platform/deploy",
+        "environment/acme/Platform/prod",
+        "project/acme/Payments",
+        "repo/acme/Payments/api",
+      ],
+    },
+  },
+  "nodes": [
+    {
+      "attrs": {
+        "name": "acme",
+        "owned": [
+          "branch-policy",
+        ],
+      },
+      "id": "org/acme",
+      "kind": "Org",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "name": "Platform",
+        "org": "acme",
+      },
+      "id": "project/acme/Platform",
+      "kind": "Project",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "isBlocking": true,
+        "key": "minimum-reviewers",
+        "org": "acme",
+        "project": "Platform",
+        "type": "minimum-reviewers",
+      },
+      "id": "policy/acme/Platform/*/minimum-reviewers",
+      "kind": "BranchPolicy",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "defaultBranch": "main",
+        "name": "api",
+        "org": "acme",
+        "project": "Platform",
+      },
+      "id": "repo/acme/Platform/api",
+      "kind": "Repo",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "key": "build",
+        "name": "build",
+        "org": "acme",
+        "project": "Platform",
+        "type": "build-validation",
+      },
+      "id": "policy/acme/Platform/api/build",
+      "kind": "BranchPolicy",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "name": "deploy",
+        "org": "acme",
+        "project": "Platform",
+        "type": "azurerm",
+      },
+      "id": "connection/acme/Platform/deploy",
+      "kind": "ServiceConnection",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "name": "prod",
+        "org": "acme",
+        "project": "Platform",
+      },
+      "id": "environment/acme/Platform/prod",
+      "kind": "Environment",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "name": "Payments",
+        "org": "acme",
+      },
+      "id": "project/acme/Payments",
+      "kind": "Project",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "name": "api",
+        "org": "acme",
+        "project": "Payments",
+      },
+      "id": "repo/acme/Payments/api",
+      "kind": "Repo",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+  ],
+}
+`;

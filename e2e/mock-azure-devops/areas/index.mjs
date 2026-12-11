@@ -18,5 +18,7 @@
 
 import projects from "./projects.mjs";
 import repositories from "./repositories.mjs";
+import operations from "./operations.mjs";
+import buildGeneralSettings from "./build-general-settings.mjs";
 
-export const AREAS = [projects, repositories];
+export const AREAS = [projects, repositories, buildGeneralSettings, operations];

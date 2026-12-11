@@ -95,11 +95,27 @@ export default {
 
 Names are the keys. An organization is keyed by its name under `orgs`, a project by its name under `projects`, and so on down to the named objects in each section. The API addresses most objects by id, and the warden looks the ids up from the names, so a policy reads the way the portal does.
 
+A project takes `description` and `create`, and a repository takes `defaultBranch` and `archived`, as [CYCLES.md](CYCLES.md) describes under `projects` and `repos`. `previously` renames either one.
+
 Every field at every level is optional, and the policy `{}` is valid. A field you leave out is not managed. The warden never compares it with the live value and never writes it. Declaring one field of a section manages that field and nothing else in the section.
 
 Each field the warden does not know, each value of the wrong type and each unknown name in `owned` stops the run with exit code 2 before any request is sent. The message gives the field's path, such as `orgs.acme.projects.Platform.extra: unknown field` or `orgs.acme.owned[1]: unknown name`. A name that is not a plain identifier is quoted in the path: `orgs["my-org"].projects["My App"]`.
 
 The sections inside an organization and a project (`agentPools`, `pipelineSettings`, `branchPolicies`, `serviceConnections`, `environments`, `variableGroups`) each belong to one cycle, and that cycle defines their fields. [CYCLES.md](CYCLES.md) lists the cycles. Until a cycle reads a section, the schema accepts any object there and nothing is reconciled from it.
+
+### `pipelineSettings`
+
+A project's `pipelineSettings` section holds up to 19 optional booleans, named as the Azure DevOps build general settings API names them: `auditEnforceSettableVar`, `buildsEnabledForForks`, `disableClassicBuildPipelineCreation`, `disableClassicPipelineCreation`, `disableClassicReleasePipelineCreation`, `enableShellTasksArgsSanitizing`, `enableShellTasksArgsSanitizingAudit`, `enforceJobAuthScope`, `enforceJobAuthScopeForForks`, `enforceJobAuthScopeForReleases`, `enforceNoAccessToSecretsFromForks`, `enforceReferencedRepoScopedToken`, `enforceSettableVar`, `forkProtectionEnabled`, `isCommentRequiredForPullRequest`, `publishPipelineMetadata`, `requireCommentsForNonTeamMemberAndNonContributors`, `requireCommentsForNonTeamMembersOnly`, `statusBadgesArePrivate`. Declaring one manages it; the others stay as they are. [CYCLES.md](CYCLES.md) describes each field and the cycle.
+
+```yaml
+orgs:
+  acme:
+    projects:
+      Platform:
+        pipelineSettings:
+          enforceJobAuthScope: true
+          forkProtectionEnabled: true
+```
 
 ### Scopes
 

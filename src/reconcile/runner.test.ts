@@ -209,7 +209,7 @@ describe("the loop", () => {
       "GET _apis/distributedtask/pools": [],
     });
     const config: GovernanceConfig = {
-      orgs: { acme: { agentPools: {}, projects: { Platform: { pipelineSettings: { a: 2 } }, Payments: { pipelineSettings: { a: 3 } } } } },
+      orgs: { acme: { agentPools: {}, projects: { Platform: { pipelineSettings: { a: 2 } as never }, Payments: { pipelineSettings: { a: 3 } as never } } } },
     };
     const r = await runReconcile({ config, client, cycles: [fakePoolsCycle, fakeSettingsCycle] });
     expect(r.cycles.map((c) => `${c.name}@${c.org}`)).toEqual(["fake-pools@org:acme", "fake-settings@project:acme/Platform", "fake-settings@project:acme/Payments"]);
@@ -219,7 +219,7 @@ describe("the loop", () => {
 
   it("carries on after a scope fails, and records the failure", async () => {
     const client = fakeClient({ [SETTINGS]: new Error("boom"), "GET Payments/_apis/build/generalsettings": { a: 1 } });
-    const config: GovernanceConfig = { orgs: { acme: { projects: { Platform: { pipelineSettings: { a: 2 } }, Payments: { pipelineSettings: { a: 2 } } } } } };
+    const config: GovernanceConfig = { orgs: { acme: { projects: { Platform: { pipelineSettings: { a: 2 } as never }, Payments: { pipelineSettings: { a: 2 } as never } } } } };
     const r = await runReconcile({ config, client, cycles: [fakeSettingsCycle], mode: "apply" });
     expect(r.errored).toEqual([{ name: "fake-settings", org: "project:acme/Platform", stage: "fetchLive", error: "boom" }]);
     expect(r.cycles.map((c) => c.org)).toEqual(["project:acme/Payments"]);
