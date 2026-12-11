@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://intentius.io/azure-devops-warden/schemas/governance.schema.json",
+  "title": "azure-devops-warden governance config",
+  "description": "The governance policy azure-devops-warden reconciles, in YAML or JSON form. A field the warden does not know is refused at the levels listed here, so a typo fails the check. Every field is optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "orgs": {
+      "type": "object",
+      "description": "The organizations to manage, keyed by organization name",
+      "additionalProperties": { "$ref": "#/$defs/OrgConfig" }
+    }
+  },
+  "$defs": {
+    "OwnedType": {
+      "description": "A resource type the warden may delete when the policy owns it. Kept in step with OWNED_TYPES in src/config/types.ts.",
+      "enum": [
+        "project",
+        "repo",
+        "branch-policy",
+        "repo-policy",
+        "service-connection",
+        "pipeline-permission",
+        "environment",
+        "environment-check",
+        "variable-group",
+        "agent-pool",
+        "agent-queue"
+      ]
+    },
+    "AgentPoolConfig": {
+      "type": "object",
+      "description": "An organization-level agent pool. Open until the agent-pools cycle defines its fields.",
+      "x-section-open": "agent-pools"
+    },
+    "PipelineSettingsConfig": {
+      "type": "object",
+      "description": "A project's pipeline settings. Open until the pipeline-settings cycle defines its fields.",
+      "x-section-open": "pipeline-settings"
+    },
+    "BranchPolicyConfig": {
+      "type": "object",
+      "description": "A branch policy. Open until the branch-policies cycle defines its fields.",
+      "x-section-open": "branch-policies"
+    },
+    "ServiceConnectionConfig": {
+      "type": "object",
+      "description": "A service connection. Open until the service-connections cycle defines its fields.",
+      "x-section-open": "service-connections"
+    },
+    "EnvironmentConfig": {
+      "type": "object",
+      "description": "An environment. Open until the environments cycle defines its fields.",
+      "x-section-open": "environments"
+    },
+    "VariableGroupConfig": {
+      "type": "object",
+      "description": "A variable group. Open until the variable-groups cycle defines its fields.",
+      "x-section-open": "variable-groups"
+    },
+    "RepoConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "previously": { "type": "string", "description": "The repository's former name; a rename is planned as an update" },
+        "defaultBranch": { "type": "string" },
+        "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } }
+      }
+    },
+    "ProjectConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "previously": { "type": "string", "description": "The project's former name; a rename is planned as an update" },
+        "pipelineSettings": { "$ref": "#/$defs/PipelineSettingsConfig" },
+        "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
+        "repos": { "type": "object", "additionalProperties": { "$ref": "#/$defs/RepoConfig" } },
+        "serviceConnections": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ServiceConnectionConfig" } },
+        "environments": { "type": "object", "additionalProperties": { "$ref": "#/$defs/EnvironmentConfig" } },
+        "variableGroups": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableGroupConfig" } }
+      }
+    },
+    "OrgConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owned": {
+          "type": "array",
+          "description": "Resource types the warden owns, and so may delete, in this organization",
+          "items": { "$ref": "#/$defs/OwnedType" }
+        },
+        "agentPools": { "type": "object", "additionalProperties": { "$ref": "#/$defs/AgentPoolConfig" } },
+        "projects": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ProjectConfig" } }
+      }
+    }
+  }
+}

@@ -37,11 +37,13 @@
     "build:types": "tsc -p tsconfig.types.json"
   },
   "dependencies": {
-    "@intentius/tsad-reference": "^2.3.1"
+    "@intentius/tsad-reference": "^2.3.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@intentius/chant": "^0.124.122",
     "@types/node": "^22.0.0",
+    "ajv": "^8.20.0",
     "esbuild": "^0.28.0",
     "sentences": "^0.1.1",
     "typescript": "^5.9.3",
