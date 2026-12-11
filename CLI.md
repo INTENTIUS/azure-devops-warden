@@ -130,7 +130,7 @@ The output is a JSON object with `forge` (`azure-devops`), `org` and `repos`, so
 
 Each URL is the repository's HTTPS `remoteUrl` with any user part removed. A repository whose `remoteUrl` leaves out the project segment (`https://dev.azure.com/acme/_git/Platform`, the form the reference shows for a repository named like its project) is written with the project in place. A repository with `isDisabled` is written with `archived: true`; chant does not require a member for it, and a member naming it is not reported.
 
-chant compares each member's URL with the list by organization, project and repository, so a `repo` member matches whether it names the repository by its HTTPS or its SSH URL. This needs `@intentius/chant` 0.124.123 or later.
+chant matches a `repo` member to the list by the repository it names. The member may use the HTTPS URL or the SSH one when chant is `@intentius/chant@0.124.123` or later.
 
 | Code | Meaning |
 |---|---|
