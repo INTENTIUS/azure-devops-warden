@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createRequestBudget } from "../../src/auth/budget.js";
 import { clientFromConnection } from "../../src/auth/client.js";
 import { parseConnectionFlags } from "../../src/auth/options.js";
-import { listProjects, listRepos } from "../scenarios.js";
+import { listProjects, listRepos, readPolicyTypes } from "../scenarios.js";
 
 const ORG = process.env.AZURE_DEVOPS_WARDEN_LIVE_ORG;
 const PROJECT = process.env.AZURE_DEVOPS_WARDEN_LIVE_PROJECT;
@@ -43,6 +43,22 @@ describe.skipIf(!ready)("live organization (read only)", () => {
     const { projectId, repos } = await listRepos(client(), createRequestBudget(50), PROJECT!);
     expect(projectId).toMatch(/^[0-9a-f-]{36}$/);
     for (const r of repos) expect(r.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("finds every policy type the policy cycles name in the project's policy/types", async () => {
+    expect(await readPolicyTypes(client(), createRequestBudget(10), PROJECT!)).toEqual([
+      "build-validation",
+      "case-enforcement",
+      "comment-resolution",
+      "maximum-file-size",
+      "merge-strategy",
+      "minimum-reviewers",
+      "path-length",
+      "required-reviewers",
+      "reserved-names",
+      "status-check",
+      "work-item-linking",
+    ]);
   });
 });
 

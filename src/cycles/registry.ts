@@ -12,12 +12,26 @@
  */
 
 import type { AnyCycle } from "../reconcile/cycle.js";
+import { agentPoolsCycle } from "./agent-pools.js";
+import { agentQueuesCycle } from "./agent-queues.js";
+import { branchPoliciesCycle } from "./branch-policies.js";
+import { environmentsCycle } from "./environments.js";
 import { pipelineSettingsCycle } from "./pipeline-settings.js";
 import { projectsCycle } from "./projects.js";
+import { repoPoliciesCycle } from "./repo-policies.js";
 import { reposCycle } from "./repos.js";
+import { serviceConnectionsCycle } from "./service-connections.js";
+import { variableGroupsCycle } from "./variable-groups.js";
 
 export const CYCLE_REGISTRY: Record<string, AnyCycle> = {
   [projectsCycle.name]: projectsCycle,
   [reposCycle.name]: reposCycle,
   [pipelineSettingsCycle.name]: pipelineSettingsCycle,
+  [branchPoliciesCycle.name]: branchPoliciesCycle,
+  [repoPoliciesCycle.name]: repoPoliciesCycle,
+  [environmentsCycle.name]: environmentsCycle,
+  [serviceConnectionsCycle.name]: serviceConnectionsCycle,
+  [variableGroupsCycle.name]: variableGroupsCycle,
+  [agentPoolsCycle.name]: agentPoolsCycle,
+  [agentQueuesCycle.name]: agentQueuesCycle,
 };

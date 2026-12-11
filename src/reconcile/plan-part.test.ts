@@ -131,9 +131,11 @@ describe("planAddress", () => {
     expect(planAddress("org:acme", { resourceType: "project", key: "Platform" })).toBe("project/acme/Platform");
     expect(planAddress("org:acme", { resourceType: "agent-pool", key: "Hosted" })).toBe("org/acme#agent-pool[Hosted]");
     expect(planAddress("project:acme/Platform", { resourceType: "repo", key: "api" })).toBe("repo/acme/Platform/api");
-    expect(planAddress("project:acme/Platform", { resourceType: "branch-policy", key: "api/minimum-reviewers" })).toBe("policy/acme/Platform/api/minimum-reviewers");
+    expect(planAddress("project:acme/Platform", { resourceType: "branch-policy", key: "api/minimum-reviewers:refs/heads/main" })).toBe("policy/acme/Platform/api/minimum-reviewers:refs/heads/main");
+    expect(planAddress("project:acme/Platform", { resourceType: "repo-policy", key: "*/case-enforcement" })).toBe("policy/acme/Platform/*/case-enforcement");
     expect(planAddress("project:acme/Platform", { resourceType: "service-connection", key: "azure-prod" })).toBe("connection/acme/Platform/azure-prod");
     expect(planAddress("project:acme/Platform", { resourceType: "environment", key: "prod" })).toBe("environment/acme/Platform/prod");
+    expect(planAddress("project:acme/Platform", { resourceType: "environment-check", key: "prod/approval" })).toBe("environment/acme/Platform/prod#environment-check[prod/approval]");
     expect(planAddress("project:acme/Platform", { resourceType: "variable-group", key: "build" })).toBe("project/acme/Platform#variable-group[build]");
   });
 
@@ -165,7 +167,7 @@ describe("planPart on the graph", () => {
     orgs: {
       acme: {
         projects: {
-          One: { repos: { api: { branchPolicies: [{ name: "reviewers" }] } }, environments: { prod: {} }, serviceConnections: { azure: {} } },
+          One: { repos: { api: { branchPolicies: [{ type: "required-reviewers", refName: "main", reviewers: ["alice"] }], repoPolicies: [{ type: "path-length" }] } }, environments: { prod: {} }, serviceConnections: { azure: {} } },
           Two: { repos: { api: {} } },
         },
       },
@@ -179,7 +181,8 @@ describe("planPart on the graph", () => {
       cs("org:acme", [{ kind: "create", resourceType: "project", key: "One", after: {} }, { kind: "update", resourceType: "agent-pool", key: "Hosted", fields: [{ field: "autoProvision", before: false, after: true }] }]),
       cs("project:acme/One", [
         { kind: "update", resourceType: "repo", key: "api", fields: [{ field: "defaultBranch", before: "a", after: "b" }] },
-        { kind: "create", resourceType: "branch-policy", key: "api/reviewers", after: {} },
+        { kind: "create", resourceType: "branch-policy", key: "api/required-reviewers:refs/heads/main", after: {} },
+        { kind: "create", resourceType: "repo-policy", key: "api/path-length", after: {} },
         { kind: "create", resourceType: "service-connection", key: "azure", after: {} },
         { kind: "create", resourceType: "environment", key: "prod", after: {} },
         { kind: "create", resourceType: "variable-group", key: "build", after: {} },

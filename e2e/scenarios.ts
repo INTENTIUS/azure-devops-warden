@@ -35,3 +35,14 @@ export async function listRepos(client: AzureDevOpsClient, budget: RateBudget, p
 export async function readPipelineSettings(client: AzureDevOpsClient, budget: RateBudget, project: string): Promise<Record<string, boolean>> {
   return client.get<Record<string, boolean>>("buildGeneralSettings", projectPath(project, "_apis/build/generalsettings"), budget);
 }
+
+/**
+ * The policy types the `branch-policies` and `repo-policies` cycles find in
+ * the project's `policy/types`, by the names the policy gives them. A type
+ * missing here is one the organization does not offer under the display name
+ * the cycles look for.
+ */
+export async function readPolicyTypes(client: AzureDevOpsClient, budget: RateBudget, project: string): Promise<string[]> {
+  const { policyTypeIds } = await import("../src/cycles/_policies.js");
+  return [...(await policyTypeIds(client, project, budget)).keys()].sort();
+}

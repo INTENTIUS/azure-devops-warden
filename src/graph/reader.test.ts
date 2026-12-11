@@ -16,7 +16,9 @@ orgs:
     projects:
       Platform:
         branchPolicies:
-          - { type: minimum-reviewers, isBlocking: true }
+          - { type: minimum-reviewers, refName: main, isBlocking: true }
+        repoPolicies:
+          - { type: maximum-file-size, maximumGitBlobSizeInBytes: 1048576 }
         serviceConnections:
           deploy: { type: azurerm }
         environments:
@@ -25,7 +27,7 @@ orgs:
           api:
             defaultBranch: main
             branchPolicies:
-              - { name: build, type: build-validation }
+              - { type: build-validation, refName: main, pipeline: api-ci }
       Payments:
         repos:
           api: {}
@@ -43,8 +45,9 @@ describe("readGovernance", () => {
       "connection/acme/Platform/deploy",
       "environment/acme/Platform/prod",
       "org/acme",
-      "policy/acme/Platform/*/minimum-reviewers",
-      "policy/acme/Platform/api/build",
+      "policy/acme/Platform/*/maximum-file-size",
+      "policy/acme/Platform/*/minimum-reviewers:refs/heads/main",
+      "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci",
       "project/acme/Payments",
       "project/acme/Platform",
       "repo/acme/Payments/api",
@@ -64,11 +67,37 @@ describe("readGovernance", () => {
     expect(edge(g, "project/acme/Payments", "org/acme")).toBeDefined();
     expect(edge(g, "repo/acme/Platform/api", "project/acme/Platform")).toBeDefined();
     expect(edge(g, "repo/acme/Payments/api", "project/acme/Payments")).toBeDefined();
-    expect(edge(g, "policy/acme/Platform/*/minimum-reviewers", "project/acme/Platform")).toBeDefined();
-    expect(edge(g, "policy/acme/Platform/api/build", "repo/acme/Platform/api")).toBeDefined();
+    expect(edge(g, "policy/acme/Platform/*/minimum-reviewers:refs/heads/main", "project/acme/Platform")).toBeDefined();
+    expect(edge(g, "policy/acme/Platform/*/maximum-file-size", "project/acme/Platform")?.viaAttr).toBe("repoPolicies");
+    expect(edge(g, "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci", "repo/acme/Platform/api")).toBeDefined();
     expect(edge(g, "connection/acme/Platform/deploy", "project/acme/Platform")).toBeDefined();
     expect(edge(g, "environment/acme/Platform/prod", "project/acme/Platform")).toBeDefined();
-    expect(g.edges).toHaveLength(8);
+    expect(g.edges).toHaveLength(9);
+  });
+
+  test("a policy's key is its type and scope, with path filters and reviewers only where several entries of one list share those", () => {
+    const doc = parse(`
+orgs:
+  acme:
+    projects:
+      Platform:
+        branchPolicies:
+          - { type: minimum-reviewers, matchKind: defaultBranch }
+          - { type: comment-resolution, refName: release, matchKind: prefix }
+          - { type: required-reviewers, refName: main, reviewers: [Zed, alice], pathFilters: [/src/*] }
+          - { type: required-reviewers, refName: main, reviewers: [bob], pathFilters: [/src/*] }
+          - { type: required-reviewers, refName: main, reviewers: [carol], pathFilters: [/docs/*, "!/docs/old/*"] }
+          - { type: status-check, refName: main, statusName: scan }
+`);
+    const keys = readGovernance(doc).nodes.filter((n) => n.kind === "BranchPolicy").map((n) => n.attrs.key);
+    expect(keys).toEqual([
+      "minimum-reviewers:<default>",
+      "comment-resolution:refs/heads/release*",
+      "required-reviewers:refs/heads/main:paths=/src/*:reviewers=alice;Zed",
+      "required-reviewers:refs/heads/main:paths=/src/*:reviewers=bob",
+      "required-reviewers:refs/heads/main:paths=/docs/*;!/docs/old/*",
+      "status-check:refs/heads/main:/scan",
+    ]);
   });
 
   test("sections the reader does not know draw nothing", () => {
@@ -98,7 +127,7 @@ describe("the reader module", () => {
 
   test("reads governance.yml from the member's directory", async () => {
     const d = member("yml", { "governance.yml": POLICY });
-    expect((await read({ dir: d, config: { file: "governance.yml" } })).nodes).toHaveLength(9);
+    expect((await read({ dir: d, config: { file: "governance.yml" } })).nodes).toHaveLength(10);
   });
 
   test("a member holding only governance.ts draws the same graph as the YAML", async () => {
@@ -167,5 +196,38 @@ describe("the reader's output against chant's graph schema", () => {
     const bad = structuredClone(readGovernance(parse(POLICY))) as any;
     bad.nodes[0].attributes = bad.nodes[0].attrs;
     expect(validate(bad)).toBe(false);
+  });
+});
+
+describe("readGovernance: shared service connections", () => {
+  const g = readGovernance(
+    parse(`
+orgs:
+  acme:
+    projects:
+      Platform:
+        serviceConnections:
+          deploy: { type: azurerm, sharedWith: [Data, Platform, Ops] }
+      Data: {}
+`),
+  );
+
+  test("a connection has an edge to each project it is shared into, and an undeclared project gets a node", () => {
+    expect(edge(g, "connection/acme/Platform/deploy", "project/acme/Data")).toMatchObject({ viaAttr: "sharedWith" });
+    expect(edge(g, "connection/acme/Platform/deploy", "project/acme/Ops")).toMatchObject({ viaAttr: "sharedWith" });
+    expect(g.nodes.filter((n) => n.id === "project/acme/Data")).toHaveLength(1);
+    expect(g.nodes.find((n) => n.id === "project/acme/Ops")?.kind).toBe("Project");
+    expect(g.edges.filter((e) => e.viaAttr === "sharedWith")).toHaveLength(2);
+  });
+});
+
+describe("an environment with checks", () => {
+  test("is one Environment node carrying its description, and its checks add no node", () => {
+    const doc = { orgs: { acme: { projects: { Platform: { environments: { prod: { description: "Live", checks: { approval: { approvers: ["Release Approvers"] }, tasks: [{ displayName: "Gate" }] } } } } } } } };
+    const g = readGovernance(doc);
+    const env = g.nodes.filter((n) => n.kind === "Environment");
+    expect(env).toHaveLength(1);
+    expect(env[0]).toMatchObject({ id: "environment/acme/Platform/prod", attrs: { name: "prod", description: "Live" } });
+    expect(g.nodes).toHaveLength(3);
   });
 });

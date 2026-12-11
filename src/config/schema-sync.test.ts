@@ -197,13 +197,13 @@ describe("the schema and the TypeScript types", () => {
     delete repo.defaultBranch;
     repo.extra = { type: "string" };
     (defs.ProjectConfig.properties as Record<string, Json>).previously = { type: "boolean" };
-    defs.AgentPoolConfig.additionalProperties = false;
+    delete defs.BranchPolicyConfig.additionalProperties;
     expect(disagreements(copy)).toEqual(
       expect.arrayContaining([
         "RepoConfig.defaultBranch: in types.ts, not in the schema",
         "RepoConfig.extra: in the schema, not in types.ts",
         "ProjectConfig.previously: string in types.ts, boolean in the schema",
-        "AgentPoolConfig: open in types.ts, closed in the schema",
+        "BranchPolicyConfig: closed in types.ts, open in the schema",
       ]),
     );
   });

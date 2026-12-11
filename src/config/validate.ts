@@ -9,6 +9,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import { seg } from "../reconcile/origin.js";
 import { PolicyValidationError, type PolicyIssue } from "./errors.js";
+import { policyEntryIssues } from "./policy-check.js";
 
 /** Where the schema sits relative to this module: from `src/config/` in the repository, from `dist/` in the package. */
 const SCHEMA_CANDIDATES = ["../../schemas/governance.schema.json", "../schemas/governance.schema.json"];
@@ -42,7 +43,7 @@ function pathOf(instancePath: string): string {
   const out: Array<string | number> = [];
   keys.forEach((k, i) => {
     const parent = keys[i - 1];
-    const isIndex = /^\d+$/.test(k) && (parent === "owned" || parent === "branchPolicies");
+    const isIndex = /^\d+$/.test(k) && (parent === "owned" || parent === "branchPolicies" || parent === "tasks" || parent === "approvers" || parent === "businessDays" || parent === "repoPolicies" || parent === "pathFilters" || parent === "reviewers");
     out.push(isIndex ? Number(k) : k);
   });
   return out.map(seg).join("").replace(/^\./, "");
@@ -67,8 +68,42 @@ function issueOf(e: ErrorObject): PolicyIssue {
 /** The problems in `value` as a policy, or an empty list when it is valid. */
 export function policyIssues(value: unknown): PolicyIssue[] {
   const validate = validator();
-  if (validate(value)) return [];
+  if (validate(value)) return [...duplicateTaskChecks(value), ...policyEntryIssues(value)];
   return (validate.errors ?? []).map(issueOf);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Two task checks with one `displayName` on an environment cannot be told
+ * apart, since the name is the check's key. The schema cannot say that, so it
+ * is checked here, with names compared without regard to case.
+ */
+function duplicateTaskChecks(policy: unknown): PolicyIssue[] {
+  const issues: PolicyIssue[] = [];
+  const orgs = isObj(policy) && isObj(policy.orgs) ? policy.orgs : {};
+  for (const [org, o] of Object.entries(orgs)) {
+    const projects = isObj(o) && isObj(o.projects) ? o.projects : {};
+    for (const [project, p] of Object.entries(projects)) {
+      const envs = isObj(p) && isObj(p.environments) ? p.environments : {};
+      for (const [env, e] of Object.entries(envs)) {
+        const checks = isObj(e) && isObj(e.checks) ? e.checks : {};
+        const tasks = Array.isArray(checks.tasks) ? checks.tasks : [];
+        const seen = new Map<string, number>();
+        tasks.forEach((t, i) => {
+          const name = isObj(t) && typeof t.displayName === "string" ? t.displayName.toLowerCase() : undefined;
+          if (name === undefined) return;
+          const first = seen.get(name);
+          if (first === undefined) seen.set(name, i);
+          else {
+            const path = ["orgs", org, "projects", project, "environments", env, "checks", "tasks"].map(seg).join("").replace(/^\./, "") + seg(i);
+            issues.push({ path: `${path}.displayName`, message: `duplicate displayName; checks.tasks[${first}] has it too, and the name is the check's key` });
+          }
+        });
+      }
+    }
+  }
+  return issues;
 }
 
 /** Throws `PolicyValidationError` naming `file` and every problem's path. */

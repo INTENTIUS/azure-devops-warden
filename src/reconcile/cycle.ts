@@ -69,6 +69,13 @@ export interface CycleDiff {
   managedCounts: Record<string, number>;
   /** Lines the run prints as warnings: something the cycle reports and does not change. */
   warnings?: string[];
+  /**
+   * Policy mistakes the live state shows in one object, such as a type the
+   * organization does not offer. The object is left out of the entries, the
+   * other objects still reconcile, and the run prints each as an error and
+   * exits 2.
+   */
+  errors?: string[];
 }
 
 /** A request a cycle sends with POST to read, such as a query endpoint. Listed in the cycle's row in CYCLES.md. */

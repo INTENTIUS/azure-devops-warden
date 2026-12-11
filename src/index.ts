@@ -24,6 +24,7 @@ export type {
   AgentPoolConfig,
   PipelineSettingsConfig,
   BranchPolicyConfig,
+  RepoPolicyConfig,
   ServiceConnectionConfig,
   EnvironmentConfig,
   VariableGroupConfig,

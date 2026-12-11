@@ -20,6 +20,8 @@ export const MOCK_API_VERSIONS = {
   buildGeneralSettings: "7.1",
   // policy/configurations/list
   policyConfigurations: "7.1",
+  // build/definitions/list
+  buildDefinitions: "7.1",
   // policy/types/list
   policyTypes: "7.1",
   // serviceendpoint/endpoints/get-service-endpoints
@@ -30,6 +32,8 @@ export const MOCK_API_VERSIONS = {
   environments: "7.1",
   // approvalsandchecks/check-configurations/list
   checkConfigurations: "7.1-preview.1",
+  // ims/identities/read-identities
+  identities: "7.1",
   // distributedtask/variablegroups/get-variable-groups
   variableGroups: "7.1",
   // distributedtask/pools/get-agent-pools

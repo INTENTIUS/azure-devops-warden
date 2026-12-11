@@ -5,7 +5,7 @@
  *   org/{org}                                       organization
  *   project/{org}/{project}                         project
  *   repo/{org}/{project}/{repo}                     repository
- *   policy/{org}/{project}/{repo or *}/{key}        branch policy
+ *   policy/{org}/{project}/{repo or *}/{key}        branch or repository policy (key: config/policy-key.ts)
  *   connection/{org}/{project}/{name}               service connection
  *   environment/{org}/{project}/{name}              environment
  */
@@ -37,14 +37,18 @@ const OWN_NODE: Readonly<Record<string, NodeOf>> = {
   // A project change planned in the organization scope: the key is the project name.
   project: (org, project, key) => (project === undefined ? projectNodeId(org, key) : undefined),
   repo: inProject(repoNodeId),
-  // A branch policy's key is `<repo or *>/<policy key>`, the tail of its node id.
+  // A branch or repository policy's key is `<repo or *>/<policy key>` (config/policy-key.ts), the tail of its node id.
   "branch-policy": inProject((org, project, key) => `policy/${org}/${project}/${key}`),
+  "repo-policy": inProject((org, project, key) => `policy/${org}/${project}/${key}`),
   "service-connection": inProject(connectionNodeId),
   environment: inProject(environmentNodeId),
 };
 
 /** Resource types a change of which sits under a repository: the key is `<repo>/<rest>`. */
 const REPO_CHILD_TYPES: ReadonlySet<string> = new Set(["repo-permission", "repo-setting"]);
+
+/** Resource types a change of which sits under an environment: the key is `<environment>/<rest>`. */
+const ENVIRONMENT_CHILD_TYPES: ReadonlySet<string> = new Set(["environment-check"]);
 
 /** The node a change belongs to, and whether the change is the node itself. */
 function placeOf(scopeId: string, entry: Pick<ChangeSetEntry, "resourceType" | "key">): { node: string; own: boolean } {
@@ -57,7 +61,16 @@ function placeOf(scopeId: string, entry: Pick<ChangeSetEntry, "resourceType" | "
     const slash = entry.key.indexOf("/");
     if (slash > 0) return { node: repoNodeId(scope.org, project, entry.key.slice(0, slash)), own: false };
   }
+  if (project !== undefined && ENVIRONMENT_CHILD_TYPES.has(entry.resourceType)) {
+    const slash = entry.key.indexOf("/");
+    if (slash > 0) return { node: environmentNodeId(scope.org, project, entry.key.slice(0, slash)), own: false };
+  }
   return { node: project === undefined ? orgNodeId(scope.org) : projectNodeId(scope.org, project), own: false };
+}
+
+/** The graph node a change belongs to: the node itself for a node's own type, the node it sits under otherwise. */
+export function nodeAddress(scopeId: string, entry: Pick<ChangeSetEntry, "resourceType" | "key">): string {
+  return placeOf(scopeId, entry).node;
 }
 
 /**

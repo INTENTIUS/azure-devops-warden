@@ -60,6 +60,8 @@ export const API_AREAS = {
   buildGeneralSettings: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/build/general-settings/get?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/policy/configurations`. Documents `$top` and `continuationToken`. */
   policyConfigurations: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/policy/configurations/list?view=azure-devops-rest-7.1` },
+  /** `{project}/_apis/build/definitions`: pipeline names to definition ids for build validation policies. Documents `$top` and `continuationToken`. */
+  buildDefinitions: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/build/definitions/list?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/policy/types`. */
   policyTypes: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/policy/types/list?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/serviceendpoint/endpoints`. */
@@ -70,6 +72,8 @@ export const API_AREAS = {
   environments: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/distributedtask/environments/list?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/pipelines/checks/configurations`. */
   checkConfigurations: { host: "dev", version: "7.1-preview.1", preview: true, paging: "none", reference: `${REF}/approvalsandchecks/check-configurations/list?view=azure-devops-rest-7.1` },
+  /** `_apis/identities` on the vssps host: names to identity ids for approvers. */
+  identities: { host: "vssps", version: "7.1", preview: false, paging: "none", reference: `${REF}/ims/identities/read-identities?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/distributedtask/variablegroups`. Documents `$top` and `continuationToken`. */
   variableGroups: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/distributedtask/variablegroups/get-variable-groups?view=azure-devops-rest-7.1` },
   /** `_apis/distributedtask/pools`. */

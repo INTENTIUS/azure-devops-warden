@@ -20,5 +20,12 @@ import projects from "./projects.mjs";
 import repositories from "./repositories.mjs";
 import operations from "./operations.mjs";
 import buildGeneralSettings from "./build-general-settings.mjs";
+import agentPools from "./agent-pools.mjs";
+import serviceEndpoints from "./service-endpoints.mjs";
+import variableGroups from "./variable-groups.mjs";
+import environments from "./environments.mjs";
+import identities from "./identities.mjs";
+import buildDefinitions from "./build-definitions.mjs";
+import policies from "./policies.mjs";
 
-export const AREAS = [projects, repositories, buildGeneralSettings, operations];
+export const AREAS = [projects, repositories, buildGeneralSettings, operations, serviceEndpoints, variableGroups, agentPools, environments, identities, buildDefinitions, policies];

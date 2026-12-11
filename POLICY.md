@@ -101,7 +101,7 @@ Every field at every level is optional, and the policy `{}` is valid. A field yo
 
 Each field the warden does not know, each value of the wrong type and each unknown name in `owned` stops the run with exit code 2 before any request is sent. The message gives the field's path, such as `orgs.acme.projects.Platform.extra: unknown field` or `orgs.acme.owned[1]: unknown name`. A name that is not a plain identifier is quoted in the path: `orgs["my-org"].projects["My App"]`.
 
-The sections inside an organization and a project (`agentPools`, `pipelineSettings`, `branchPolicies`, `serviceConnections`, `environments`, `variableGroups`) each belong to one cycle, and that cycle defines their fields. [CYCLES.md](CYCLES.md) lists the cycles. Until a cycle reads a section, the schema accepts any object there and nothing is reconciled from it.
+The sections inside an organization and a project (`agentPools`, `pipelineSettings`, `branchPolicies`, `repoPolicies`, `serviceConnections`, `environments`, `variableGroups`) each belong to one cycle, and that cycle defines their fields. [CYCLES.md](CYCLES.md) lists the cycles. Until a cycle reads a section, the schema accepts any object there and nothing is reconciled from it.
 
 ### `pipelineSettings`
 
@@ -116,6 +116,148 @@ orgs:
           enforceJobAuthScope: true
           forkProtectionEnabled: true
 ```
+
+### `environments`
+
+A project's `environments` section is keyed by environment name. An environment takes `description` and `checks`. `checks` takes `approval` (`approvers`, `minRequiredApprovers`, `instructions`, `executionOrder`, `timeout`), `businessHours` (`businessDays`, `timeZone`, `startTime`, `endTime`, `timeout`, `retryInterval`) and `tasks`, a list of task checks given in full (`displayName`, `definitionRef`, `inputs`, `retryInterval`, `timeout`). `timeout` is in minutes. Two `tasks` with one `displayName` stop the run with exit code 2. [CYCLES.md](CYCLES.md) describes each field, what the cycle reads and which part runs on a preview API.
+
+```yaml
+orgs:
+  acme:
+    owned: [environment-check]
+    projects:
+      Platform:
+        environments:
+          prod:
+            description: Production
+            checks:
+              approval:
+                approvers: [Release Approvers]
+                minRequiredApprovers: 1
+              businessHours:
+                businessDays: [Monday, Tuesday, Wednesday, Thursday, Friday]
+                timeZone: UTC
+                startTime: "04:00"
+                endTime: "11:00"
+              tasks:
+                - displayName: Branch control
+                  definitionRef: { id: "<id of the definition>", name: "<its name>", version: "<its version>" }
+                  inputs: { allowedBranches: refs/heads/main }
+```
+
+The values of a `tasks` entry are the ones the organization's own check holds.
+
+### `agentPools` and `agentQueues`
+
+An organization's `agentPools` section is keyed by pool name; a pool takes `autoProvision`, `autoUpdate` and `create`. A project's `agentQueues` section is keyed by the name of a pool the project has a queue on, and each value is empty. A pool the service hosts takes no field.
+
+```yaml
+orgs:
+  acme:
+    owned: [agent-queue]
+    agentPools:
+      build:
+        autoUpdate: true
+      gpu:
+        create: true
+    projects:
+      Platform:
+        agentQueues:
+          build: {}
+          gpu: {}
+```
+
+[CYCLES.md](CYCLES.md) describes both cycles and what they never delete.
+
+### `serviceConnections`
+
+A project's `serviceConnections` section is a map of connection name to its settings. A connection that uses workload identity federation holds no secret, so the policy states all of it and the warden reconciles all of it, create included:
+
+```yaml
+orgs:
+  acme:
+    owned: [service-connection]
+    projects:
+      Platform:
+        serviceConnections:
+          azure-prod:
+            type: azurerm
+            url: https://management.azure.com/
+            authorization:
+              scheme: WorkloadIdentityFederation
+              parameters:
+                tenantid: 1272a66f-e2e8-4e88-ab43-487409186c3f
+                serviceprincipalid: 5d6a1c4a-0000-4000-8000-000000000000
+            data:
+              subscriptionId: 00000000-0000-4000-8000-000000000001
+              subscriptionName: Production
+            sharedWith: [Data]
+```
+
+The fields are `previously`, `type`, `url`, `description`, `authorization` (`scheme` and `parameters`), `data`, `secretParameters` and `sharedWith`. Put only non-secret values in `parameters`. A connection that needs a secret names the parameter in `secretParameters`, and a create reads its value from `AZDO_SECRET_<NAME>` in the environment:
+
+```yaml
+        serviceConnections:
+          registry-pull:
+            type: generic
+            url: https://registry.example.com
+            authorization:
+              scheme: UsernamePassword
+              parameters: { username: bot }
+            secretParameters: [password]
+```
+
+The warden never rewrites the secret of a connection that exists, and rotation happens outside it. [CYCLES.md](CYCLES.md) describes the cycle.
+
+### `variableGroups`
+
+A project's `variableGroups` section is a map of group name to its settings. A plain variable states its value. A secret variable states only that it is secret; its value comes from the environment when the warden creates it:
+
+```yaml
+orgs:
+  acme:
+    owned: [variable]
+    projects:
+      Platform:
+        variableGroups:
+          app:
+            description: Settings the app pipelines read
+            sharedWith: [Data]
+            variables:
+              LOG_LEVEL: { value: info }
+              BUILD_TAG: { value: stable, isReadOnly: true }
+              API_KEY: { secret: true }
+```
+
+The fields of a group are `previously`, `description`, `variables` and `sharedWith`. The fields of a variable are `value`, `secret`, `isReadOnly` and `rotate`. `API_KEY` above is created from `AZDO_SECRET_APP_API_KEY`. The warden does not rewrite a secret that exists unless `rotate: true` is declared. [CYCLES.md](CYCLES.md) describes the cycle, what it reports for a Key Vault linked group, and what it deletes.
+
+### `branchPolicies` and `repoPolicies`
+
+A project's `branchPolicies` and `repoPolicies` hold policy configurations that cover every repository in the project; the same lists under a repository in `repos` hold the ones on that repository alone. A project-wide entry stays one configuration: it is never copied onto each repository. Each entry names its `type`, and each type takes `isEnabled`, `isBlocking` and fields of its own.
+
+```yaml
+orgs:
+  acme:
+    owned: [branch-policy]
+    projects:
+      Platform:
+        branchPolicies:
+          - { type: minimum-reviewers, refName: main, minimumApproverCount: 2 }
+          - { type: required-reviewers, refName: main, reviewers: [alice@acme.example], pathFilters: [/src/*] }
+          - { type: comment-resolution, matchKind: defaultBranch }
+        repoPolicies:
+          - { type: maximum-file-size, maximumGitBlobSizeInBytes: 10485760 }
+        repos:
+          api:
+            branchPolicies:
+              - { type: build-validation, refName: main, pipeline: api-ci, pathFilters: [/src/*, "!/src/gen/*"] }
+            repoPolicies:
+              - { type: case-enforcement, enforceConsistentCase: true }
+```
+
+Branch policy types: `minimum-reviewers`, `build-validation`, `required-reviewers`, `comment-resolution`, `work-item-linking`, `merge-strategy` and `status-check`. A branch policy names its branch with `refName` (`main` or `refs/heads/main`, with its case) and `matchKind`: `exact` (the default), `prefix`, or `defaultBranch`, which takes no `refName` and is written only on the project. Repository policy types: `case-enforcement`, `maximum-file-size`, `path-length` and `reserved-names`. Pipelines and reviewers are given by name. [CYCLES.md](CYCLES.md) lists each type's fields under `branch-policies and repo-policies`.
+
+A configuration has no name, so an entry is matched by a key made of its type and scope, plus the pipeline for `build-validation` and the status genre and name for `status-check`. When several entries of one list share that key, their path filters and then their reviewers tell them apart. Two entries in one list with the same key are refused with exit code 2, naming both. CYCLES.md gives the full table and the rules for matching.
 
 ### Scopes
 
@@ -136,13 +278,14 @@ The names `owned` accepts:
 |---|---|
 | `project` | a project in the organization |
 | `repo` | a Git repository in a declared project |
-| `branch-policy` | a project-wide branch policy |
-| `repo-policy` | a branch policy on one repository |
+| `branch-policy` | a branch policy configuration, project-wide or on one repository |
+| `repo-policy` | a repository policy configuration (case enforcement, file size, path length, reserved names), project-wide or on one repository |
 | `service-connection` | a service connection |
 | `pipeline-permission` | a pipeline's permission on a protected resource |
 | `environment` | a pipeline environment |
 | `environment-check` | an approval or check on an environment |
 | `variable-group` | a variable group |
+| `variable` | a variable in a declared variable group |
 | `agent-pool` | an organization agent pool |
 | `agent-queue` | a project's agent queue |
 

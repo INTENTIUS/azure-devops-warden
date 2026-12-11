@@ -51,10 +51,10 @@ export function addressChangeSets(changeSets: readonly ChangeSet[]): ChangeSet[]
 }
 
 /** Stands in for a value the part must not carry; {@link planPart} turns it into a `sensitive` attribute. */
-const REDACTED = "[sensitive]";
+export const REDACTED = "[sensitive]";
 
 /** Resource types whose values can hold a secret: their attributes carry no values. */
-const SENSITIVE_TYPES: ReadonlySet<string> = new Set(["variable-group", "service-connection", "secure-file"]);
+export const SENSITIVE_TYPES: ReadonlySet<string> = new Set(["variable-group", "variable", "service-connection", "secure-file"]);
 
 /** Field names that read as a secret wherever they appear. */
 const SENSITIVE_FIELD = /secret|password|passwd|token|credential|api[-_]?key|private[-_]?key|certificate/i;

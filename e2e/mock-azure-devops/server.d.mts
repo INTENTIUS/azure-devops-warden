@@ -10,6 +10,22 @@ export interface ProjectSeed {
   visibility?: "private" | "public";
   state?: string;
   repos?: Record<string, RepoSeed>;
+  /** Environments and their checks, for the environments area. */
+  environments?: Record<string, { description?: string; checks?: { type: string | { id: string; name: string }; settings?: Record<string, unknown>; timeout?: number }[] }>;
+  /** Pools the project has a queue on, besides those autoProvision gives it. */
+  queues?: string[];
+  /** Build definitions, for the buildDefinitions area. */
+  pipelines?: { name: string; path?: string }[];
+  /** Policy configurations, for the policies area: the type by display name, a scope entry's repository by name. */
+  policies?: {
+    type: string;
+    scope?: { repo?: string; refName?: string; matchKind?: string }[];
+    settings?: Record<string, unknown>;
+    isEnabled?: boolean;
+    isBlocking?: boolean;
+    isEnterpriseManaged?: boolean;
+    isDeleted?: boolean;
+  }[];
 }
 export interface MockSeed {
   orgs: Record<string, { projects?: Record<string, ProjectSeed> } & Record<string, unknown>>;

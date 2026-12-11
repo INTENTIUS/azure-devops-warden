@@ -25,14 +25,26 @@
         "environment",
         "environment-check",
         "variable-group",
+        "variable",
         "agent-pool",
         "agent-queue"
       ]
     },
     "AgentPoolConfig": {
       "type": "object",
-      "description": "An organization-level agent pool. Open until the agent-pools cycle defines its fields.",
-      "x-section-open": "agent-pools"
+      "description": "An organization-level agent pool. A hosted pool takes no field.",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean", "description": "Create the pool when it does not exist" },
+        "autoProvision": { "type": "boolean", "description": "Provision a queue in every project" },
+        "autoUpdate": { "type": "boolean", "description": "Let the agents of the pool update themselves" }
+      }
+    },
+    "AgentQueueConfig": {
+      "type": "object",
+      "description": "A project's queue on an agent pool, keyed by the pool's name. It has no field of its own.",
+      "additionalProperties": false,
+      "properties": {}
     },
     "PipelineSettingsConfig": {
       "type": "object",
@@ -62,23 +74,155 @@
     },
     "BranchPolicyConfig": {
       "type": "object",
-      "description": "A branch policy. Open until the branch-policies cycle defines its fields.",
-      "x-section-open": "branch-policies"
+      "description": "One branch policy configuration. type says which; each type takes the common fields and its own, and a field of another type is refused at load.",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["minimum-reviewers", "build-validation", "required-reviewers", "comment-resolution", "work-item-linking", "merge-strategy", "status-check"], "description": "The policy type. Required." },
+        "refName": { "type": "string", "description": "The branch, as main or refs/heads/main, taken with its case. Not given for defaultBranch." },
+        "matchKind": { "enum": ["exact", "prefix", "defaultBranch"], "description": "exact (the default), prefix, or defaultBranch (project level only)." },
+        "isEnabled": { "type": "boolean", "description": "Whether the policy is on. A create sends true when absent." },
+        "isBlocking": { "type": "boolean", "description": "Whether the policy blocks completion. A create sends true when absent." },
+        "minimumApproverCount": { "type": "number", "description": "minimum-reviewers, required-reviewers: approvals needed." },
+        "creatorVoteCounts": { "type": "boolean", "description": "minimum-reviewers, required-reviewers: the author's vote counts." },
+        "allowDownvotes": { "type": "boolean", "description": "minimum-reviewers: a rejection does not block completion." },
+        "resetOnSourcePush": { "type": "boolean", "description": "minimum-reviewers: reset votes when the source branch changes." },
+        "resetRejectionsOnSourcePush": { "type": "boolean", "description": "minimum-reviewers: reset rejections when the source branch changes." },
+        "requireVoteOnLastIteration": { "type": "boolean", "description": "minimum-reviewers: require a vote on the last iteration." },
+        "requireVoteOnEachIteration": { "type": "boolean", "description": "minimum-reviewers: require a vote on each iteration." },
+        "blockLastPusherVote": { "type": "boolean", "description": "minimum-reviewers: the last pusher's vote does not count." },
+        "pipeline": { "type": "string", "description": "build-validation: the pipeline's name, or \\folder\\name. Part of the key." },
+        "displayName": { "type": "string", "description": "build-validation: the name the pull request shows." },
+        "queueOnSourceUpdateOnly": { "type": "boolean", "description": "build-validation: a passing build stays valid until the source branch changes." },
+        "manualQueueOnly": { "type": "boolean", "description": "build-validation: the build is queued by hand." },
+        "validDuration": { "type": "number", "description": "build-validation: minutes a passing build stays valid; 0 never expires." },
+        "pathFilters": { "type": "array", "items": { "type": "string" }, "description": "build-validation, required-reviewers, status-check: path filters in order (filenamePatterns)." },
+        "reviewers": { "type": "array", "items": { "type": "string" }, "description": "required-reviewers: users or groups by name." },
+        "message": { "type": "string", "description": "required-reviewers: text added to each pull request the policy touches." },
+        "allowSquash": { "type": "boolean", "description": "merge-strategy: allow a squash merge." },
+        "allowNoFastForward": { "type": "boolean", "description": "merge-strategy: allow a merge commit." },
+        "allowRebase": { "type": "boolean", "description": "merge-strategy: allow a rebase and fast-forward." },
+        "allowRebaseMerge": { "type": "boolean", "description": "merge-strategy: allow a rebase with a merge commit." },
+        "statusName": { "type": "string", "description": "status-check: the status name. Part of the key." },
+        "statusGenre": { "type": "string", "description": "status-check: the status genre. Part of the key." },
+        "invalidateOnSourceUpdate": { "type": "boolean", "description": "status-check: reset the status when the source branch changes." },
+        "defaultDisplayName": { "type": "string", "description": "status-check: the name the pull request shows." }
+      }
+    },
+    "RepoPolicyConfig": {
+      "type": "object",
+      "description": "One repository policy configuration. Its key is its type and where it sits.",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["case-enforcement", "maximum-file-size", "path-length", "reserved-names"], "description": "The policy type. Required." },
+        "isEnabled": { "type": "boolean", "description": "Whether the policy is on. A create sends true when absent." },
+        "isBlocking": { "type": "boolean", "description": "Whether a push that breaks the policy is refused. A create sends true when absent." },
+        "enforceConsistentCase": { "type": "boolean", "description": "case-enforcement: refuse paths that differ only in case." },
+        "maximumGitBlobSizeInBytes": { "type": "number", "description": "maximum-file-size: the largest file, in bytes." },
+        "useUncompressedSize": { "type": "boolean", "description": "maximum-file-size: measure files uncompressed." },
+        "maxPathLength": { "type": "number", "description": "path-length: the longest path, in characters." }
+      }
+    },
+    "ServiceConnectionAuthorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheme": { "type": "string", "description": "The authorization scheme, such as WorkloadIdentityFederation, ServicePrincipal or UsernamePassword" },
+        "parameters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The non-secret parameters of the scheme" }
+      }
     },
     "ServiceConnectionConfig": {
       "type": "object",
-      "description": "A service connection. Open until the service-connections cycle defines its fields.",
-      "x-section-open": "service-connections"
+      "additionalProperties": false,
+      "properties": {
+        "previously": { "type": "string", "description": "The connection's former name; a rename is planned as an update" },
+        "type": { "type": "string", "description": "The endpoint type, such as azurerm, github or generic" },
+        "url": { "type": "string", "description": "The endpoint url" },
+        "description": { "type": "string", "description": "The connection's description" },
+        "authorization": { "$ref": "#/$defs/ServiceConnectionAuthorization" },
+        "data": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The type-specific settings of the endpoint" },
+        "secretParameters": { "type": "array", "items": { "type": "string" }, "description": "Authorization parameters a create reads from AZDO_SECRET_<NAME> environment variables" },
+        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "The other projects the connection is shared into, by name" }
+      }
+    },
+    "ApprovalCheckConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approvers": { "type": "array", "items": { "type": "string" }, "description": "Users or groups by name; a name that matches no identity is an error" },
+        "minRequiredApprovers": { "type": "number", "description": "How many of the approvers must approve" },
+        "instructions": { "type": "string", "description": "Text shown to the approvers" },
+        "executionOrder": { "type": "string", "description": "anyOrder or inSequence" },
+        "timeout": { "type": "number", "description": "Minutes the approval waits, the unit the 7.1 reference gives for a check's timeout" }
+      }
+    },
+    "BusinessHoursCheckConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "businessDays": { "type": "array", "items": { "type": "string" }, "description": "The days of the window, such as Monday" },
+        "timeZone": { "type": "string", "description": "A time zone name, such as UTC" },
+        "startTime": { "type": "string", "description": "HH:mm" },
+        "endTime": { "type": "string", "description": "HH:mm" },
+        "timeout": { "type": "number", "description": "Minutes the check waits" },
+        "retryInterval": { "type": "number", "description": "Minutes between evaluations of the check" }
+      }
+    },
+    "TaskCheckDefinitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "TaskCheckConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "displayName": { "type": "string", "description": "The check's name and its key on the environment; two checks with one displayName are refused" },
+        "definitionRef": { "$ref": "#/$defs/TaskCheckDefinitionRef" },
+        "inputs": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The inputs of the definition, under its own names" },
+        "retryInterval": { "type": "number", "description": "Minutes between evaluations of the check" },
+        "timeout": { "type": "number", "description": "Minutes the check waits" }
+      }
+    },
+    "EnvironmentChecksConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approval": { "$ref": "#/$defs/ApprovalCheckConfig" },
+        "businessHours": { "$ref": "#/$defs/BusinessHoursCheckConfig" },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskCheckConfig" } }
+      }
     },
     "EnvironmentConfig": {
       "type": "object",
-      "description": "An environment. Open until the environments cycle defines its fields.",
-      "x-section-open": "environments"
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string", "description": "The environment's description" },
+        "checks": { "$ref": "#/$defs/EnvironmentChecksConfig" }
+      }
+    },
+    "VariableConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string", "description": "The value of a plain variable" },
+        "secret": { "type": "boolean", "description": "True makes the variable secret; its value comes from AZDO_SECRET_<GROUP>_<NAME>" },
+        "isReadOnly": { "type": "boolean", "description": "True makes the variable read-only at run time" },
+        "rotate": { "type": "boolean", "description": "On a secret variable, true rewrites its value from the environment on every apply while declared" }
+      }
     },
     "VariableGroupConfig": {
       "type": "object",
-      "description": "A variable group. Open until the variable-groups cycle defines its fields.",
-      "x-section-open": "variable-groups"
+      "additionalProperties": false,
+      "properties": {
+        "previously": { "type": "string", "description": "The group's former name; a rename is planned as an update" },
+        "description": { "type": "string" },
+        "variables": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableConfig" } },
+        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "Other projects of the organization the group is shared with, by name" }
+      }
     },
     "RepoConfig": {
       "type": "object",
@@ -87,7 +231,8 @@
         "previously": { "type": "string", "description": "The repository's former name; a rename is planned as an update" },
         "defaultBranch": { "type": "string", "description": "Default branch; main is sent as refs/heads/main" },
         "archived": { "type": "boolean", "description": "True disables the repository (isDisabled)" },
-        "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } }
+        "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
+        "repoPolicies": { "type": "array", "items": { "$ref": "#/$defs/RepoPolicyConfig" } }
       }
     },
     "ProjectConfig": {
@@ -99,7 +244,9 @@
         "create": { "type": "boolean", "description": "Create the project when it does not exist" },
         "pipelineSettings": { "$ref": "#/$defs/PipelineSettingsConfig" },
         "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
+        "repoPolicies": { "type": "array", "items": { "$ref": "#/$defs/RepoPolicyConfig" } },
         "repos": { "type": "object", "additionalProperties": { "$ref": "#/$defs/RepoConfig" } },
+        "agentQueues": { "type": "object", "additionalProperties": { "$ref": "#/$defs/AgentQueueConfig" } },
         "serviceConnections": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ServiceConnectionConfig" } },
         "environments": { "type": "object", "additionalProperties": { "$ref": "#/$defs/EnvironmentConfig" } },
         "variableGroups": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableGroupConfig" } }

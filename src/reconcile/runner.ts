@@ -38,6 +38,7 @@ import {
 } from "@intentius/chant/reconcile";
 import type { AzureDevOpsClient } from "../auth/client.js";
 import { DEFAULT_REQUEST_BUDGET } from "../auth/options.js";
+import { GovernanceConfigError } from "../config/errors.js";
 import type { GovernanceConfig } from "../config/types.js";
 import { resolveScopes, type Scope } from "../config/scopes.js";
 import type { AnyCycle } from "./cycle.js";
@@ -69,6 +70,8 @@ export interface WardenCycleResult extends CycleResult {
   lines: PlanLine[];
   /** What the cycle reports and does not change, such as a public project. Printed as `warning:` lines. */
   warnings: string[];
+  /** Policy mistakes in single objects that the cycle left out of its plan. Printed as `error:` lines; any one makes the run exit 2. */
+  errors?: string[];
 }
 
 export interface WardenReconcileResult {
@@ -86,6 +89,8 @@ export interface WardenReconcileResult {
   changeSets: ChangeSet[];
   /** Cycles that ran in no scope, because no scope of their kind declares their section. */
   notDeclared: string[];
+  /** Policy mistakes only the live state shows, such as a field declared on a hosted agent pool. Any one makes the run exit 2. */
+  policyErrors: string[];
 }
 
 interface Declared {
@@ -112,6 +117,7 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
     budgetRemaining: opts.requestBudget ?? DEFAULT_REQUEST_BUDGET,
     changeSets: [],
     notDeclared: [],
+    policyErrors: [],
   };
 
   for (const cycle of opts.cycles) {
@@ -134,13 +140,17 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
 
     const changeSets: ChangeSet[] = [];
     const warned: string[][] = [];
+    const objectErrors: string[][] = [];
     const at = (scopeId: string): Declared => declared.get(scopeId)!;
     const core: CoreCycle<AzureDevOpsClient, Declared, unknown> = {
       name: cycle.name,
       verb: cycle.verb,
       fetchLive: (client, scopeId, _s, budget) => {
         const { scope, desired } = at(scopeId);
-        return cycle.fetchLive({ client: readOnlyClient(client, cycle.name, cycle.readsByPost), scope, budget }, desired);
+        return cycle.fetchLive({ client: readOnlyClient(client, cycle.name, cycle.readsByPost), scope, budget }, desired).catch((err: unknown) => {
+          if (err instanceof GovernanceConfigError) out.policyErrors.push(err.message);
+          throw err;
+        });
       },
       buildDesired: (d) => d,
       apply: (client, entry, scopeId, _s, budget) => cycle.apply({ client, scope: at(scopeId).scope, budget }, entry),
@@ -154,8 +164,10 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
       diff: (scopeId, d, live) => {
         const owned = ownedIn(opts.config, d.scope);
         const isOwned = (type: string): boolean => owned.includes(type) && (cycle.ownedTypes as readonly string[]).includes(type);
-        const { entries, managedCounts, warnings } = cycle.diff(d.desired, live, { scope: d.scope, isOwned });
+        const { entries, managedCounts, warnings, errors } = cycle.diff(d.desired, live, { scope: d.scope, isOwned });
         warned.push(warnings ?? []);
+        objectErrors.push(errors ?? []);
+        for (const e of errors ?? []) out.policyErrors.push(`${scopeId} ${cycle.name}: ${e}`);
         const cs: ChangeSet = {
           org: scopeId,
           entries: entries.filter((e) => e.kind !== "delete" || isOwned(e.resourceType)),
@@ -176,7 +188,7 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
       const lines = cs.entries.flatMap((e) =>
         entryLines(scope.id, cycle.name, e, (field) => cycle.fieldPath(scope, e, field), opts.provenance),
       );
-      out.cycles.push({ ...cr, scopeKind: scope.kind, lines, warnings: warned[i] ?? [] });
+      out.cycles.push({ ...cr, scopeKind: scope.kind, lines, warnings: warned[i] ?? [], errors: objectErrors[i] ?? [] });
       out.changeSets.push(cs);
     });
     out.errored.push(...result.errored);

@@ -273,6 +273,7 @@ export function report(result: WardenReconcileResult, args: ReconcileArgs, conne
     out(create + update + del === 0 ? `${where}: no changes` : `${where}: ${create} to create, ${update} to update, ${del} to delete`);
     for (const line of cr.lines) out(formatPlanLine(line));
     for (const w of cr.warnings) out(`${where}: warning: ${w}`);
+    for (const e of cr.errors ?? []) err(`${BIN}: error: ${where}: ${e}`);
     if (!cr.guardrails.ok) {
       const why = cr.guardrails.diagnostics.map((d) => d.message).join("; ");
       if (cr.guardrailBlocked) out(`${where}: blocked by a guardrail, nothing applied: ${why} ${OVERRIDE}.`);
@@ -302,6 +303,7 @@ export function report(result: WardenReconcileResult, args: ReconcileArgs, conne
     for (const s of skippedEntries) err(`  not applied: ${s.cycleName} ${s.entry.kind} ${s.entry.resourceType} ${s.entry.key}`);
   }
 
+  if (result.policyErrors.length > 0) return 2;
   if (result.cycles.some((c) => c.guardrailBlocked)) return 1;
   if (!result.completed || result.cycles.some((c) => c.failed.length > 0)) return 3;
   return 0;

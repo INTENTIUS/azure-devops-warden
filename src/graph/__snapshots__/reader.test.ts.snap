@@ -10,10 +10,16 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
       "viaAttr": "org",
     },
     {
-      "from": "policy/acme/Platform/*/minimum-reviewers",
+      "from": "policy/acme/Platform/*/minimum-reviewers:refs/heads/main",
       "kind": "ref",
       "to": "project/acme/Platform",
       "viaAttr": "branchPolicies",
+    },
+    {
+      "from": "policy/acme/Platform/*/maximum-file-size",
+      "kind": "ref",
+      "to": "project/acme/Platform",
+      "viaAttr": "repoPolicies",
     },
     {
       "from": "repo/acme/Platform/api",
@@ -22,7 +28,7 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
       "viaAttr": "project",
     },
     {
-      "from": "policy/acme/Platform/api/build",
+      "from": "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci",
       "kind": "ref",
       "to": "repo/acme/Platform/api",
       "viaAttr": "branchPolicies",
@@ -57,9 +63,10 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
       "azure-devops-warden": [
         "org/acme",
         "project/acme/Platform",
-        "policy/acme/Platform/*/minimum-reviewers",
+        "policy/acme/Platform/*/minimum-reviewers:refs/heads/main",
+        "policy/acme/Platform/*/maximum-file-size",
         "repo/acme/Platform/api",
-        "policy/acme/Platform/api/build",
+        "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci",
         "connection/acme/Platform/deploy",
         "environment/acme/Platform/prod",
         "project/acme/Payments",
@@ -70,9 +77,10 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
       "acme": [
         "org/acme",
         "project/acme/Platform",
-        "policy/acme/Platform/*/minimum-reviewers",
+        "policy/acme/Platform/*/minimum-reviewers:refs/heads/main",
+        "policy/acme/Platform/*/maximum-file-size",
         "repo/acme/Platform/api",
-        "policy/acme/Platform/api/build",
+        "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci",
         "connection/acme/Platform/deploy",
         "environment/acme/Platform/prod",
         "project/acme/Payments",
@@ -110,13 +118,28 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
     {
       "attrs": {
         "isBlocking": true,
-        "key": "minimum-reviewers",
+        "key": "minimum-reviewers:refs/heads/main",
         "org": "acme",
         "project": "Platform",
+        "refName": "main",
         "type": "minimum-reviewers",
       },
-      "id": "policy/acme/Platform/*/minimum-reviewers",
+      "id": "policy/acme/Platform/*/minimum-reviewers:refs/heads/main",
       "kind": "BranchPolicy",
+      "lexicon": "azure-devops-warden",
+      "sourceLoc": {
+        "file": "governance.yml",
+      },
+    },
+    {
+      "attrs": {
+        "key": "maximum-file-size",
+        "org": "acme",
+        "project": "Platform",
+        "type": "maximum-file-size",
+      },
+      "id": "policy/acme/Platform/*/maximum-file-size",
+      "kind": "RepoPolicy",
       "lexicon": "azure-devops-warden",
       "sourceLoc": {
         "file": "governance.yml",
@@ -138,13 +161,14 @@ exports[`readGovernance > the IR is held as a snapshot 1`] = `
     },
     {
       "attrs": {
-        "key": "build",
-        "name": "build",
+        "key": "build-validation:refs/heads/main:api-ci",
         "org": "acme",
+        "pipeline": "api-ci",
         "project": "Platform",
+        "refName": "main",
         "type": "build-validation",
       },
-      "id": "policy/acme/Platform/api/build",
+      "id": "policy/acme/Platform/api/build-validation:refs/heads/main:api-ci",
       "kind": "BranchPolicy",
       "lexicon": "azure-devops-warden",
       "sourceLoc": {

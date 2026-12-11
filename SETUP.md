@@ -123,3 +123,21 @@ When Azure DevOps answers with 401, 403, or a sign-in page, the warden stops wit
 Azure DevOps limits each identity to a share of its throughput over a sliding five-minute window. The warden reads the `Retry-After` and `X-RateLimit-Remaining` headers and waits when the service asks it to, so a large run slows down instead of failing. A 5xx answer or a network error is retried a few times with backoff.
 
 Every request counts against the run's request budget. An organization with many projects can need more than the default of 1000; when the budget runs out the run stops, reports the work it did not reach, and the message names `--request-budget`, which raises it.
+
+## Reading drift from a chant workspace
+
+`chant workspace drift --member <name>` reads a member of the `forge-governance` kind through the package's drift reader, `dist/drift-reader.mjs`. It loads the member's policy from `governance.yml`, or from `governance.ts` when there is no YAML file. Then it runs every cycle in a dry run against the organization and writes one record per node of the member's graph. A record says the node is in sync, or drifted with the fields that differ, or not observed when a cycle could not read it. No write is sent.
+
+The connection comes from the kind's `drift.config` and from the environment of the `chant` process, because chant makes no call to Azure DevOps itself:
+
+| Setting | Meaning |
+|---|---|
+| `tokenEnv` | The variable holding the token. Default `AZDO_TOKEN`. |
+| `orgEnv` | The variable holding the organization name or URL. Default `AZDO_ORG`. When the variable is unset and the policy declares exactly one organization, that one is read. |
+| `org` | The organization itself, in place of `orgEnv`. |
+| `auth` | `bearer` (the default) or `pat`, as `--auth` does. |
+| `requestBudget` | The most requests one read may send. Default 1000. |
+
+The reader reads one organization, so only the nodes of that organization are reported. A field that holds a secret, and every value of a variable group, service connection or secure file, is reported as changed without its values.
+
+When the reader cannot start, it answers with a refusal and not an error. The refusal code is `no-drift-read` and its message names what to fix. That happens if the token or organization variable is unset or empty, if the policy is missing or does not load, or if the policy does not declare the organization. It also happens if the organization turns the token away or cannot be reached.

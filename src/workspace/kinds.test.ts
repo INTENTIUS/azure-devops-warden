@@ -38,8 +38,12 @@ describe("forge-governance kinds file", () => {
     expect(kind.graph.config).toEqual({ dir: "{dir}", file: "governance.yml" });
   });
 
-  test("names no drift reader until one exists", () => {
-    expect(kind.drift).toBeUndefined();
+  test("names the drift reader the build writes, and the settings it takes from the environment", () => {
+    expect(kind.drift.reader).toBe("dist/drift-reader.mjs");
+    expect(kind.drift.config).toEqual({ dir: "{dir}", file: "governance.yml", tokenEnv: "AZDO_TOKEN", orgEnv: "AZDO_ORG", auth: "bearer" });
+    expect(pkg.scripts["build:drift"]).toContain("src/drift/entry.ts");
+    expect(pkg.scripts["build:drift"]).toContain(`--outfile=${kind.drift.reader}`);
+    expect(pkg.scripts.build.trimEnd().endsWith("npm run build:drift")).toBe(true);
   });
 
   test("the build writes the graph reader the kind names", () => {
