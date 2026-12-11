@@ -144,6 +144,13 @@ beforeEach(async () => {
     { type: "task", timeout: 30, settings: { displayName: "Change ticket", definitionRef: TASK_DEFINITION, inputs: { url: "https://tickets.example/check" }, retryInterval: 10 } },
     { type: { id: "11111111-2222-4333-8444-555555555555", name: "Exclusive Lock" }, settings: {} },
   ];
+  const permit = (type: string, resource: string, set: object) => mock.control.change({ area: "pipelinePermissions", org: "acme", project: "Platform", type, resource, set });
+  await permit("endpoint", "azure-prod", { allPipelines: true });
+  await permit("variablegroup", "app", { pipelines: ["api-ci", "deploy"] });
+  await permit("variablegroup", "vault", { allPipelines: true });
+  await permit("repository", "web", { allPipelines: true });
+  await permit("repository", "api", { pipelines: ["api-ci"] });
+  await permit("queue", "Self Hosted", { pipelines: [] });
   for (const addCheck of checks) await mock.control.change({ area: "environments", org: "acme", project: "Platform", environment: "prod", addCheck });
 });
 
@@ -175,9 +182,13 @@ function expectEmptyPlan(stdout: string): void {
 }
 
 describe("dump", () => {
+  it("covers every registered cycle", () => {
+    expect(DUMPED.map((c) => c.name).sort()).toEqual(Object.keys(CYCLE_REGISTRY).sort());
+  });
+
   it("covers every committed cycle that has a dump", () => {
     expect(DUMPED.map((c) => c.name).sort()).toEqual(
-      ["agent-pools", "agent-queues", "branch-policies", "environments", "pipeline-settings", "projects", "repo-policies", "repos", "service-connections", "variable-groups"].sort(),
+      ["agent-pools", "agent-queues", "branch-policies", "environments", "pipeline-permissions", "pipeline-settings", "projects", "repo-policies", "repos", "service-connections", "variable-groups"].sort(),
     );
   });
 
@@ -186,6 +197,7 @@ describe("dump", () => {
     await mock.control.clearLog();
     const out = await dump(cwd, "--out", "governance.yml");
     expect(out.stderr).toMatch(/dump left \d+ items out/);
+    expect(out.stderr).not.toContain("does not write a dump");
     expect(out.code).toBe(0);
     expect(out.stdout).toBe("wrote governance.yml\n");
 
@@ -218,7 +230,7 @@ describe("dump", () => {
     expect(p.repos!.legacy).toMatchObject({ archived: true, defaultBranch: "master" });
     expect(p.repos!.web.defaultBranch).toBe("trunk");
     expect(p.pipelineSettings).toMatchObject({ enforceJobAuthScope: true, statusBadgesArePrivate: true });
-    expect(p.agentQueues).toEqual({ "Self Hosted": {} });
+    expect(p.agentQueues).toEqual({ "Self Hosted": { pipelines: [] } });
     expect(p.serviceConnections!["azure-prod"]).toEqual({
       type: "azurerm",
       url: "https://management.azure.com/",
@@ -227,11 +239,12 @@ describe("dump", () => {
       secretParameters: ["serviceprincipalkey"],
       data: { environment: "AzureCloud", subscriptionId: "subscription-one" },
       sharedWith: ["Data"],
+      pipelines: "all",
     });
     expect(p.serviceConnections!["github-ro"].secretParameters).toEqual(["AccessToken"]);
     expect(config.orgs!.acme.projects!.Data.serviceConnections!["azure-prod"].sharedWith).toEqual(["Platform"]);
     expect(p.variableGroups).toEqual({
-      app: { description: "Application settings", variables: { API_KEY: { secret: true }, LOG_LEVEL: { value: "info" }, REGION: { value: "west", isReadOnly: true } } },
+      app: { description: "Application settings", pipelines: ["\\team-a\\deploy", "api-ci"], variables: { API_KEY: { secret: true }, LOG_LEVEL: { value: "info" }, REGION: { value: "west", isReadOnly: true } } },
     });
     expect(p.environments!.prod.checks!.approval).toEqual({ approvers: ["Alice Smith", "Platform Team"], minRequiredApprovers: 1, instructions: "Check the dashboards", executionOrder: "anyOrder", timeout: 1440 });
     expect(p.environments!.prod.checks!.businessHours).toEqual({ businessDays: ["Monday", "Tuesday", "Wednesday"], timeZone: "UTC", startTime: "09:00", endTime: "17:00", timeout: 60, retryInterval: 5 });
@@ -242,6 +255,16 @@ describe("dump", () => {
     expect(p.branchPolicies!.find((b) => b.matchKind === "defaultBranch")).toEqual({ type: "minimum-reviewers", matchKind: "defaultBranch", minimumApproverCount: 1, isEnabled: true, isBlocking: true });
     expect(p.repoPolicies!.map((r) => r.type).sort()).toEqual(["maximum-file-size", "reserved-names"]);
     expect(p.repos!.web.repoPolicies).toEqual([{ type: "path-length", maxPathLength: 248, isEnabled: true, isBlocking: true }]);
+
+    expect(p.serviceConnections!["azure-prod"].pipelines).toBe("all");
+    expect(p.serviceConnections!["github-ro"].pipelines).toEqual([]);
+    expect(p.variableGroups!.app.pipelines).toEqual(["\\team-a\\deploy", "api-ci"]);
+    expect(p.variableGroups!.vault).toBeUndefined();
+    expect(p.environments!.prod.pipelines).toEqual([]);
+    expect(p.repos!.web.pipelines).toBe("all");
+    expect(p.repos!.api.pipelines).toEqual(["api-ci"]);
+    expect(p.agentQueues!["Self Hosted"].pipelines).toEqual([]);
+    expect(text).not.toMatch(/Azure Pipelines:\s*\n\s*pipelines/);
 
     await mock.control.clearLog();
     const plan = await dryRun(cwd, "governance.yml");

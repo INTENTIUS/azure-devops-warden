@@ -1,6 +1,6 @@
 # End-to-end suites
 
-There are two suites here. The hermetic one runs against a mock of Azure DevOps on localhost and is part of `just check` and CI. The live one runs the same read scenarios against a real organization, and only a person starts it.
+There are two suites here. The hermetic one runs against a mock of Azure DevOps on localhost and is part of `just check` and CI. The live one runs the cycle scenarios against a real throwaway organization, and only a person starts it.
 
 ## The hermetic suite
 
@@ -55,19 +55,54 @@ It does not model rate limits, throughput units or permissions inside an organiz
 
 A cycle adds its endpoints by writing one module in `mock-azure-devops/areas/` on the shape described in `areas/index.mjs` (`init`, `seed`, `change`, `routes`), listing it in `AREAS`, and adding the area's api-version from the reference page to `api-versions.mjs`. The client adds the same area as one row in `src/auth/api-versions.ts`.
 
+## The cycle scenarios
+
+`scenarios.ts` holds one set of scenarios for the seven cycles the epic names: pipeline settings, branch policies, service connections, pipeline permissions, environments with their checks, variable groups and agent queues (default branch on an empty repository comes with them). Each declares a policy, then:
+
+1. a dry run shows the plan and writes nothing;
+2. an apply makes it;
+3. a second dry run says "no changes";
+4. an out-of-band change is made with a plain REST call, and a dry run shows it as drift;
+5. the next apply corrects it and a last dry run is empty;
+6. for the types a scenario creates, an apply with the type in `owned` deletes the object, and a REST read shows it gone.
+
+The scenarios take a `Target` (organization, project, name prefix, base URL, credentials, fixtures) and run the built CLI (`dist/cli.js`). `scenarios.e2e.test.ts` runs them against the mock as part of `just e2e`; `live/live.e2e.test.ts` runs the same code against a real organization.
+
 ## The live suite
+
+A person starts it:
 
 ```bash
 just e2e-live
 ```
 
-It runs `e2e/live/*.e2e.test.ts` against the organization these variables name:
+The recipe asks for `run` at a terminal and stops with exit code 3 otherwise (`scripts/human-gate.sh`), as the other repositories' gated suites do. It builds, then runs `e2e/live/*.e2e.test.ts` against the organization these variables name:
 
 | Variable | Meaning |
 |---|---|
-| `AZURE_DEVOPS_WARDEN_LIVE_ORG` | the organization |
+| `AZURE_DEVOPS_WARDEN_LIVE_ORG` | the organization, a throwaway one |
 | `AZURE_DEVOPS_WARDEN_LIVE_TOKEN` | a Microsoft Entra access token, or a PAT for that organization |
 | `AZURE_DEVOPS_WARDEN_LIVE_AUTH` | `bearer` (default) or `pat` |
-| `AZURE_DEVOPS_WARDEN_LIVE_PROJECT` | a project to read |
+| `AZURE_DEVOPS_WARDEN_LIVE_PROJECT` | the throwaway project every object is created in |
 
-Without them it skips with one line saying which to set. The recipe asks for `run` at a terminal and stops with exit code 3 otherwise (`scripts/human-gate.sh`), as the other repositories' gated suites do. The scenarios are read-only today and come from `e2e/scenarios.ts`, which the hermetic suite shares.
+Without the organization, token and project it skips with one line saying which to set. `AZURE_DEVOPS_WARDEN_API_URL` must be unset.
+
+### Permissions the identity needs
+
+- Project Administrator in the named project: pipeline general settings, policy configurations, repositories, build definitions, environments, service connections, variable groups, agent queues and pipeline permissions are all written there.
+- The organization-level permission to create and delete agent pools.
+- For a PAT: scopes for Code (full), Build (read and execute), Service Connections (read, query and manage), Variable Groups (read, create and manage), Environment (read and manage), Agent Pools (read and manage) and Project and Team (read).
+
+### What it creates and deletes
+
+The suite starts only if the project exists under exactly the name in the variable and holds no policy configuration. Every object it creates is named `adw-<six hex digits>-...`, with a new prefix each run, and the cleanup deletes by that prefix and nothing else. Before an apply that can delete a service connection, variable group, environment or agent queue, it lists the project's objects of that type and stops if any lacks the prefix (a queue of a hosted or auto-provisioned pool is not counted: the cycle never removes those). Policy configurations carry no name, so the suite refuses a project that already has any.
+
+Created and deleted in the project: one repository with a commit on `main` and one YAML pipeline, one empty repository, three branch policy configurations (one project-wide), a service connection, a variable group with a secret variable, an environment with a business hours check, agent queues, and the pipeline permissions on a second set of a service connection, environment, variable group, queue and the repository. Created and deleted in the organization: two agent pools. A deleted repository stays in the project's recycle bin. The run changes `statusBadgesArePrivate` in the project's pipeline settings and sets it back at the end.
+
+The secret values are `adw-<run>-...-secret-value` strings of the suite's own, passed through `AZDO_SECRET_*` variables and never printed.
+
+### What the run settles
+
+Each is an assertion in the suite: the policy type display names in `policy/types`; the spelling of the `defaultBranch` match kind as the service stores it; that a check's `timeout` is stored as declared; that the variable group PUT the warden sends, with a null secret, leaves the variable secret (the service never returns the value, so only that is read back); that a variable group with no variable is refused; that the service answers all five `resourceType` values; that a default branch can be set on an empty repository; that the environment delete route removes the environment; and that a bad token gets a 203 sign-in page and the CLI exits 3 naming the organization.
+
+Not covered: approval and task checks (they need an approver identity and a task definition id of the organization).

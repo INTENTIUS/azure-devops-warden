@@ -909,7 +909,7 @@ export async function dumpPolicies(spec: PolicyCycleSpec, ctx: CycleContext<"pro
 }
 
 /** The pipeline's name, or its folder and name when the name alone names several, as `resolvePipeline` reads it back. */
-function pipelineNameFor(defs: Definition[], id: number, project: string): string | undefined {
+export function pipelineNameFor(defs: Definition[], id: number, project: string): string | undefined {
   const d = defs.find((x) => x.id === id);
   if (d === undefined) return undefined;
   for (const name of [d.name, fullPipelineName(d)]) {

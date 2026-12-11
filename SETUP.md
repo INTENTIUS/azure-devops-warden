@@ -1,94 +1,93 @@
 # Setup
 
-azure-devops-warden can run with no stored secret. A pipeline signs in to Microsoft Entra as a service principal through workload identity federation, asks Entra for an access token for Azure DevOps, and hands that token to the warden with `--auth bearer`. The token lasts about an hour and lives only as long as the run. Nothing else is kept: no password, no certificate and no personal access token.
+azure-devops-warden supports Azure DevOps Services. It takes an organization name, `https://dev.azure.com/{org}` or `https://{org}.visualstudio.com`, and refuses any other URL, Azure DevOps Server collections included, with exit code 2.
 
-This page covers that path first, then the personal access token (PAT) mode for places where Entra sign-in is not available.
+The warden needs Node 24 or later. It runs with `npx`, or installed:
 
-The warden supports Azure DevOps Services only. It takes an organization name, `https://dev.azure.com/{org}` or `https://{org}.visualstudio.com`, and refuses any other URL, Azure DevOps Server collections included, with exit code 2.
+```bash
+npx @intentius/azure-devops-warden --help
+npm install --global @intentius/azure-devops-warden
+```
 
 ## The identity
 
-Whichever mode you use, the identity behind the token has to be a member of the organization:
+The warden acts as one identity and takes its token from an environment variable. Two kinds of identity work:
 
-1. Create the identity. For the keyless path this is a Microsoft Entra app registration (its service principal) or a managed identity, in the tenant the organization is connected to.
-2. Add it on the **Users** page of **Organization settings** with **Add users**, entering the name of the service principal or managed identity. Use the object ID shown under **Enterprise applications** in Entra, not the one under **App registrations**.
-3. Give it an access level. Basic or higher is needed for anything under Azure Repos; Stakeholder access does not include it.
-4. Grant it the permissions for the settings your policy declares, for example by adding it to the project's administrators group for each project the policy names.
+1. A Microsoft Entra service principal (an app registration) or a managed identity, which signs in to Entra and asks for an access token for Azure DevOps. The token is passed with `--auth bearer`, the default. With workload identity federation nothing secret is stored anywhere; [CI.md](CI.md) shows it in Azure Pipelines and in GitHub Actions.
+2. A personal access token (PAT) scoped to the one organization the warden governs, passed with `--auth pat`, for places where Entra sign-in is not available.
 
-Adding the identity to an Entra group is not enough on its own. Azure DevOps needs the identity added to the organization directly.
+Do not use a global PAT, one that covers every organization the user can reach. Microsoft is retiring global PATs, and they carry far more access than the warden needs.
 
-## Keyless in Azure Pipelines
+To set up a service principal or managed identity:
 
-Create an Azure Resource Manager service connection that uses workload identity federation and the service principal from above. The `AzureCLI@2` task signs in through that connection, so the script can ask for a token for the Azure DevOps resource (`499b84ac-1321-427f-aa17-267ca6975798`) and pass it on:
+1. Create the identity in the Entra tenant the organization is connected to, as an app registration or a managed identity.
+2. Add it on the **Users** page of **Organization settings** with **Add users**. For an app registration, enter the service principal's **Object ID** from **Enterprise applications** in Entra, not the one under **App registrations**.
+3. Give it an access level. Azure Repos needs **Basic** or higher, and **Stakeholder** access does not include it.
+4. Grant it the permissions in the next section for the sections your policy declares.
 
-```yaml
-steps:
-  - task: AzureCLI@2
-    displayName: reconcile the organization
-    inputs:
-      azureSubscription: azure-devops-warden   # the federated service connection
-      scriptType: bash
-      scriptLocation: inlineScript
-      inlineScript: |
-        export AZDO_TOKEN="$(az account get-access-token \
-          --resource 499b84ac-1321-427f-aa17-267ca6975798 \
-          --query accessToken -o tsv)"
-        npx @intentius/azure-devops-warden reconcile \
-          --org acme --token-env AZDO_TOKEN --auth bearer
-```
+Adding the identity to an Entra group is not enough on its own. Azure DevOps needs every application identity added to the organization directly.
 
-The connection stores no secret: Azure Pipelines presents a short-lived federated token to Entra each time the task runs.
+## Permissions each cycle needs
 
-## Keyless in GitHub Actions
+A dry run only reads, and an apply writes, so the two can run as different identities: a read-only one for pull requests and a writing one for the main branch.
 
-Add a federated credential to the app registration for the repository and branch that runs the warden (issuer `https://token.actions.githubusercontent.com`, subject such as `repo:acme/governance:ref:refs/heads/main`). The workflow then signs in with OpenID Connect and needs no stored secret either:
+The table gives the Azure DevOps permission or role each cycle's writes need, as Microsoft's documentation states them. Reads need the identity to be a member of each declared project.
 
-```yaml
-permissions:
-  id-token: write
-  contents: read
+| Cycle | Permission or role for its writes |
+|---|---|
+| `projects` | To create a project, the collection-level **Create new projects** permission or membership of **Project Collection Administrators**. To rename one, the project-level **Rename team project** permission or **Project Administrators**. To change the description, **Edit project-level information**. |
+| `repos` | **Create repository** to create one, **Rename repository** to rename one, and **Edit policies** on the repository to change its default branch. |
+| `branch-policies`, `repo-policies` | **Edit policies** on the repository or branch, or **Project Administrators**. |
+| `environments` | The **Creator** role for environments to create one. The **Administrator** role on an environment administers, manages and uses it. The **Creator**, **Administrator** and **User** roles can manage approvals and checks. |
+| `service-connections` | The project-level **Creator** role for service connections to create one. |
+| `variable-groups` | The **Creator** role in the library to create a group, and the **Administrator** role on a group to edit or delete it. |
+| `agent-pools` | Organization administrators create and manage agent pools. The identity that creates a pool gets the **Administrator** role on it, which manages and uses the pool. |
+| `agent-queues` | The project-level **Creator** role for agent pools to add a queue, and the **Administrator** role to manage it. |
+| `pipeline-permissions` | Membership of **Project Administrators**, which modifying pipeline permissions requires. |
 
-jobs:
-  reconcile:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          allow-no-subscriptions: true
-      - run: |
-          export AZDO_TOKEN="$(az account get-access-token \
-            --resource 499b84ac-1321-427f-aa17-267ca6975798 \
-            --query accessToken -o tsv)"
-          npx @intentius/azure-devops-warden reconcile \
-            --org acme --token-env AZDO_TOKEN --auth bearer
-```
+Two rows are missing on purpose. Microsoft's documentation names no permission for a project's pipeline settings, which `pipeline-settings` writes. For a service connection it describes the **Administrator** role as one that uses the connection and manages its roles, and names no separate permission for editing, sharing or deleting one.
 
-The client and tenant IDs are not secrets, so they can live in repository variables.
+### Token scopes
 
-## From a workstation
+The REST reference lists the OAuth scopes each endpoint accepts. A PAT is created with the same scopes, which the PAT dialog shows by the names in the second column. Azure DevOps does not use Microsoft Entra application permissions to authorize a service principal or managed identity; its access level, groups and roles decide what it may do.
 
-Sign in with the Azure CLI, as yourself or as the service principal, and request a token the same way:
+| Cycle | Reads | Writes |
+|---|---|---|
+| `projects` | `vso.project` (Project and team, read) | `vso.project_write` to update, `vso.project_manage` (read, write, and manage) to create |
+| `repos` | `vso.code` (Code, read), `vso.project` | `vso.code_manage` (Code, read, write, and manage) |
+| `pipeline-settings` | `vso.project` | `vso.project_write` (Project and team, read and write) |
+| `branch-policies` | `vso.code`, `vso.build` (Build, read), `vso.identity` (Identity, read) | `vso.code_write` (Code, read and write) |
+| `repo-policies` | `vso.code` | `vso.code_write` |
+| `environments` | `vso.environment_manage` (Environment, read and manage), `vso.build`, `vso.identity` | `vso.environment_manage`; for checks, `vso.build_execute` or `vso.pipelineresources_manage` (Pipeline resources, use and manage) |
+| `service-connections` | `vso.serviceendpoint` (Service endpoints, read), `vso.project` | `vso.serviceendpoint_manage` (Service endpoints, read, query, and manage) |
+| `variable-groups` | `vso.variablegroups_read` (Variable groups, read), `vso.project` | `vso.variablegroups_manage` (Variable groups, read, create, and manage) |
+| `agent-pools` | `vso.agentpools` (Agent pools, read) | `vso.agentpools_manage` (Agent pools, read and manage) |
+| `agent-queues` | `vso.agentpools` | `vso.agentpools_manage` |
+| `pipeline-permissions` | `vso.build`, plus the read scopes of the resources it names | `vso.pipelineresources_manage` |
+
+Some scopes include others. `vso.code_manage` includes `vso.code_write`, which includes `vso.code`, and `vso.environment_manage` includes `vso.agentpools_manage`. The operations endpoint that `projects` polls after a write lists no scope.
+
+## A token from a workstation
+
+Sign in with the Azure CLI, as yourself or as the service principal, and ask for a token for the Azure DevOps resource `499b84ac-1321-427f-aa17-267ca6975798`. The token is valid for about an hour.
 
 ```bash
 az login
 export AZDO_TOKEN="$(az account get-access-token \
   --resource 499b84ac-1321-427f-aa17-267ca6975798 \
   --query accessToken -o tsv)"
-azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN
+azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN --auth bearer
 ```
 
-`--auth bearer` is the default, so it can be left out.
+`--auth bearer` is the default and can be left out. The run is a dry run: it prints the plan and writes nothing until `--mode apply` is given.
 
 ## A personal access token for one organization
 
-When Entra sign-in is not an option, a PAT works with `--auth pat`. Create it scoped to the one organization the warden governs:
+When Entra sign-in is not an option, create a PAT scoped to the one organization:
 
 1. Sign in to `https://dev.azure.com/{org}` and choose **New Token** on the **Personal access tokens** page of **User settings**.
 2. In **Organization**, pick that organization by name.
-3. Set a short expiration and select only the scopes the declared settings need.
+3. Set a short expiration and select only the scopes in the table above that the declared sections need.
 4. Create it, copy the value once, and store it in your secret store.
 
 Then put it in an environment variable and name that variable:
@@ -98,9 +97,11 @@ export AZDO_PAT="..."   # from your secret store
 azure-devops-warden reconcile --org acme --token-env AZDO_PAT --auth pat
 ```
 
-A PAT goes out as HTTP Basic authentication with an empty user name. It belongs to the person who created it and carries their access, which is why the keyless path above is the one to prefer.
+A PAT goes out as HTTP Basic authentication with an empty user name. It belongs to the person who created it and acts with their access, which is the reason to prefer a service principal or managed identity.
 
 ## Connection flags
+
+Every command takes the same connection flags:
 
 | Flag | Meaning |
 |---|---|
@@ -110,52 +111,34 @@ A PAT goes out as HTTP Basic authentication with an empty user name. It belongs 
 | `--auth bearer` or `--auth pat` | `bearer` (the default) for a Microsoft Entra access token, `pat` for a personal access token. |
 | `--request-budget <n>` | The most requests one run may send. The default is 1000. |
 
-A missing `--org` or `--token-env`, a variable that is not set, or an unsupported organization URL stops the warden before it sends anything, with exit code 2 and a message naming the flag.
+A missing `--org` or `--token-env`, a variable that is not set, or an organization URL outside Azure DevOps Services stops the warden before it sends anything, with exit code 2 and a message naming the flag.
 
 The token is read only from the variable `--token-env` names. The warden never takes it as a flag, never prints it, and leaves it out of every error message.
 
 ## Access errors
 
-When Azure DevOps answers with 401, 403, or a sign-in page, the warden stops with exit code 3 and one message that names the organization and says the identity is missing, expired or lacks access. Check that the token is current, that the identity is a member of the organization with an access level, and that it holds the permissions above.
+When Azure DevOps answers with 401, 403 or a sign-in page, the warden stops with exit code 3 and one message that names the organization and says the identity is missing, expired or lacks access. Check that the token is current, that the identity is a member of the organization with an access level, and that it holds the permissions above.
 
 ## Rate limits and the request budget
 
-Azure DevOps limits each identity to a share of its throughput over a sliding five-minute window. The warden reads the `Retry-After` and `X-RateLimit-Remaining` headers and waits when the service asks it to, so a large run slows down instead of failing. A 5xx answer or a network error is retried a few times with backoff.
+Azure DevOps limits each identity's share of its throughput. The warden reads the `Retry-After` and `X-RateLimit-Remaining` headers and waits when the service asks it to, so a large run slows down instead of failing. A 5xx answer or a network error is retried up to three times.
 
-Every request counts against the run's request budget. An organization with many projects can need more than the default of 1000; when the budget runs out the run stops, reports the work it did not reach, and the message names `--request-budget`, which raises it.
+Every request counts against the run's request budget, retries included. An organization with many projects can need more than the default of 1000. When the budget runs out the run stops and reports the work it did not reach, and its message names `--request-budget`, which raises the limit.
 
 ## Adopting an existing project
 
-A project that already holds branch policies, service connections and variable groups needs a starting policy that describes it as it is. `dump` writes one from the live state, sending only reads:
+A project that already holds branch policies, service connections and variable groups needs a starting policy that describes it as it is. `dump` writes one from the live state and sends only reads:
 
 ```sh
 azure-devops-warden dump --org acme --token-env AZDO_TOKEN --project Platform --out governance.yml
 azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN
 ```
 
-The dry run that follows plans nothing: every section matches what the project holds. From there:
+The dry run that follows plans nothing, because every section matches what the project holds. From there:
 
-1. Read the comments at the top of the file. They name each object the dump left out and say why; an enterprise managed policy is one example.
+1. Read the comments at the top of the file. They name each object the dump left out and say why, an enterprise managed policy being one example.
 2. Cut the policy down to what you want the warden to hold. A section you remove is no longer read or changed.
 3. Change a value and run a dry run to see the one change it plans.
 4. Add `owned` for the types whose undeclared objects should be deleted, once the policy names everything of that type you mean to keep. The dump never writes `owned`, so until then nothing is deleted.
 
-Secret variables come out as `secret: true` with no value, and a service connection's credential is listed by name under `secretParameters`. The live values stay where they are; the environment variables `AZDO_SECRET_...` are needed only to create a secret or to rotate one. [CLI.md](CLI.md) has the flags, including `--format ts` for a TypeScript policy.
-
-## Reading drift from a chant workspace
-
-`chant workspace drift --member <name>` reads a member of the `forge-governance` kind through the package's drift reader, `dist/drift-reader.mjs`. It loads the member's policy from `governance.yml`, or from `governance.ts` when there is no YAML file. Then it runs every cycle in a dry run against the organization and writes one record per node of the member's graph. A record says the node is in sync, or drifted with the fields that differ, or not observed when a cycle could not read it. No write is sent.
-
-The connection comes from the kind's `drift.config` and from the environment of the `chant` process, because chant makes no call to Azure DevOps itself:
-
-| Setting | Meaning |
-|---|---|
-| `tokenEnv` | The variable holding the token. Default `AZDO_TOKEN`. |
-| `orgEnv` | The variable holding the organization name or URL. Default `AZDO_ORG`. When the variable is unset and the policy declares exactly one organization, that one is read. |
-| `org` | The organization itself, in place of `orgEnv`. |
-| `auth` | `bearer` (the default) or `pat`, as `--auth` does. |
-| `requestBudget` | The most requests one read may send. Default 1000. |
-
-The reader reads one organization, so only the nodes of that organization are reported. A field that holds a secret, and every value of a variable group, service connection or secure file, is reported as changed without its values.
-
-When the reader cannot start, it answers with a refusal and not an error. The refusal code is `no-drift-read` and its message names what to fix. That happens if the token or organization variable is unset or empty, if the policy is missing or does not load, or if the policy does not declare the organization. It also happens if the organization turns the token away or cannot be reached.
+Secret variables come out as `secret: true` with no value, and a service connection's credential is listed by name under `secretParameters`. The live values stay where they are. The `AZDO_SECRET_...` variables are needed only to create a secret or to rotate one. [CLI.md](CLI.md) has the flags of `dump`, including `--format ts` for a TypeScript policy.

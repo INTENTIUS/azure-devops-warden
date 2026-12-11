@@ -30,12 +30,13 @@
 import type { ChangeSetEntry, FieldChange, RateBudget } from "@intentius/chant/reconcile";
 import { projectPath, type AzureDevOpsClient } from "../auth/client.js";
 import type { OwnedType } from "../config/types.js";
-import { serviceConnectionId } from "./_connections.js";
-import { environmentId } from "./_environments.js";
-import { definitions, resolvePipeline, type Definition } from "./_policies.js";
+import { listServiceEndpoints, serviceConnectionId } from "./_connections.js";
+import { environmentId, listEnvironments } from "./_environments.js";
+import { definitions, pipelineNameFor, resolvePipeline, type Definition } from "./_policies.js";
 import { defineCycle, deepEqual, isNotFound, policyFieldPath } from "./_shared.js";
-import { variableGroupId } from "./_variable-groups.js";
-import { agentQueueId } from "./agent-queues.js";
+import { listVariableGroups, variableGroupId } from "./_variable-groups.js";
+import { listAgentPools } from "./agent-pools.js";
+import { agentQueueId, readQueues } from "./agent-queues.js";
 
 const RESOURCE_TYPE: OwnedType = "pipeline-permission";
 
@@ -241,6 +242,64 @@ export const pipelinePermissionsCycle = defineCycle({
       ];
     }
     await client.send("PATCH", "pipelinePermissions", path(scope.project, before.apiType, before.resourceId), body, budget);
+  },
+
+  /**
+   * The `pipelines` of every resource the other cycles write in a dump, so
+   * the sections merge: `"all"` for an open resource, else the names of the
+   * authorized pipelines (an empty list for a closed one). Left out, as the
+   * other dumps leave them out: variable groups that are not `Vsts` and
+   * queues of a hosted or autoProvision pool. A resource with an authorized
+   * pipeline that has no name resolving back to it is written without
+   * `pipelines` and named in a note.
+   */
+  async dump({ client, scope, budget }) {
+    const project = scope.project;
+    const found: Array<{ kind: Kind; name: string; id: string }> = [];
+    for (const e of await listServiceEndpoints(client, project, budget)) found.push({ kind: "service-connection", name: e.name, id: e.id });
+    for (const e of await listEnvironments(client, project, budget)) found.push({ kind: "environment", name: e.name, id: String(e.id) });
+    for (const g of await listVariableGroups(client, project, budget)) {
+      if ((g.type ?? "Vsts") === "Vsts") found.push({ kind: "variable-group", name: g.name, id: String(g.id) });
+    }
+    const autoProvisioned = new Set((await listAgentPools(client, budget)).filter((p) => p.autoProvision === true).map((p) => p.name.toLowerCase()));
+    for (const q of await readQueues(client, project, budget)) {
+      const pool = q.pool?.name ?? q.name;
+      if (q.pool?.isHosted === true || autoProvisioned.has(pool.toLowerCase())) continue;
+      found.push({ kind: "agent-queue", name: pool, id: String(q.id) });
+    }
+    const repos = await client.list<{ id: string; name: string }>("repositories", projectPath(project, "_apis/git/repositories"), budget);
+    if (repos.length > 0) {
+      const projectId = await client.projectId(project, budget);
+      for (const r of repos) found.push({ kind: "repository", name: r.name, id: `${projectId}.${r.id}` });
+    }
+
+    const defs = await definitions(client, project, budget);
+    const config: Record<string, Record<string, { pipelines: "all" | string[] }>> = {};
+    const notes: string[] = [];
+    for (const f of found) {
+      const spec = KINDS[f.kind];
+      let body: ApiPermissions;
+      try {
+        body = await client.get<ApiPermissions>("pipelinePermissions", path(project, spec.apiType, f.id), budget);
+      } catch (err) {
+        if (!isNotFound(err)) throw err;
+        continue;
+      }
+      let pipelines: "all" | string[];
+      if (body.allPipelines?.authorized === true) {
+        pipelines = "all";
+      } else {
+        const ids = (body.pipelines ?? []).filter((p) => p.authorized === true).map((p) => p.id);
+        const names = ids.map((id) => pipelineNameFor(defs, id, project));
+        if (names.some((n) => n === undefined)) {
+          notes.push(`${spec.label} ${f.name}: an authorized pipeline has no name that resolves to it alone, so its pipelines are not written`);
+          continue;
+        }
+        pipelines = (names as string[]).sort(byText);
+      }
+      (config[spec.section] ??= {})[f.name] = { pipelines };
+    }
+    return { config, notes };
   },
 
   fieldPath(scope, entry) {

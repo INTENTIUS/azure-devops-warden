@@ -38,7 +38,7 @@ export interface LiveQueue {
   isHosted: boolean;
 }
 
-interface ApiQueue {
+export interface ApiQueue {
   id: number;
   name: string;
   pool?: { id: number; name: string; isHosted?: boolean };
@@ -53,7 +53,7 @@ export interface LiveQueues {
   autoProvisioned: Set<string>;
 }
 
-async function readQueues(client: AzureDevOpsClient, project: string, budget: RateBudget): Promise<ApiQueue[]> {
+export async function readQueues(client: AzureDevOpsClient, project: string, budget: RateBudget): Promise<ApiQueue[]> {
   return client.list<ApiQueue>("agentQueues", projectPath(project, QUEUES), budget);
 }
 

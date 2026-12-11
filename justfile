@@ -29,6 +29,7 @@ e2e: build
 # it asks for `run` at a terminal and stops with exit 3 otherwise.
 e2e-live:
     @scripts/human-gate.sh e2e-live
+    npm run build
     npx vitest run --config vitest.live.config.ts
 
 # The local gate: what CI runs

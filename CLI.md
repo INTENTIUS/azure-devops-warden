@@ -5,7 +5,7 @@ azure-devops-warden reconcile --org <name> --token-env <VAR> [flags]
 azure-devops-warden repos --org <name> --token-env <VAR> [--project <a,b>] [--out <file>]
 azure-devops-warden dump --org <name> --token-env <VAR> --project <a,b> [--cycles <a,b>] [--format yml|ts] [--out <file>]
 azure-devops-warden report --org <name> --token-env <VAR> [--config <file>] [--format md|json] [--out <file>]
-azure-devops-warden --help | --version
+azure-devops-warden --help | -h | --version | -v
 ```
 
 `reconcile` reads the policy, connects to one Azure DevOps organization, and runs each cycle once per scope that declares the cycle's section. The default is a dry run, which prints the plan and writes nothing. `--mode apply` writes it, cycle by cycle, after the guardrails pass.
@@ -42,7 +42,7 @@ A flag can also be written `--flag=value`. [SETUP.md](SETUP.md) covers the ident
 
 1. It checks every flag, finds and reads the policy, and narrows it to the organization `--org` names. A policy can hold several organizations; the run reconciles only that one and prints a line for each of the others. A policy that does not declare that organization stops the run with exit code 2.
 2. For each selected cycle, it resolves the scopes of the cycle's kind (`org:acme`, or `project:acme/Platform` for each declared project) and keeps those that declare the cycle's section. A cycle that no scope declares sends no request, and the run says so.
-3. In each kept scope the cycle reads the live state, compares the fields the policy declares, and plans the changes. Reading sends only GET, apart from the POST requests a cycle's row in CYCLES.md lists as reads. A dry run stops here.
+3. In each kept scope the cycle reads the live state, compares the fields the policy declares, and plans the changes. Reading sends only GET requests. A dry run stops here.
 4. In an apply, the guardrails run on each cycle's plan in each scope, and a plan that passes is written one change at a time.
 
 A scope that fails is reported and the other scopes still run. Every request counts against one budget for the whole run.
@@ -130,7 +130,7 @@ The output is a JSON object with `forge` (`azure-devops`), `org` and `repos`, so
 
 Each URL is the repository's HTTPS `remoteUrl` with any user part removed. A repository whose `remoteUrl` leaves out the project segment (`https://dev.azure.com/acme/_git/Platform`, the form the reference shows for a repository named like its project) is written with the project in place. A repository with `isDisabled` is written with `archived: true`; chant does not require a member for it, and a member naming it is not reported.
 
-chant matches a member's URL to the list by repository, not by spelling, so a member may use the HTTPS URL, `git@ssh.dev.azure.com:v3/{org}/{project}/{repo}`, or an `ssh://` form of either. This needs a chant release that reads Azure DevOps URLs; an earlier chant compares host and path as written and matches only the HTTPS form.
+chant compares each member's URL with the list by host and path, so a `repo` member names its repository by the same HTTPS URL.
 
 | Code | Meaning |
 |---|---|
@@ -155,7 +155,7 @@ azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN
 | `--out <file>` | Write the policy to this file, creating its directory. Without it the policy goes to standard output, and nothing else does. |
 | `--org`, `--org-env`, `--token-env`, `--auth`, `--request-budget` | The connection flags, as for `reconcile`. |
 
-No policy file is read. Every request is a GET, or a POST that CYCLES.md lists as a read. Each cycle writes its own sections from what the project holds, whatever a policy would name. Organization cycles (projects, agent pools) run once and project cycles once per project. In the written policy:
+No policy file is read, and every request is a GET. Each cycle writes its own sections from what the project holds, whatever a policy would name. Organization cycles (projects, agent pools) run once and project cycles once per project. In the written policy:
 
 - Objects are named and ids never appear. Each reference to another object is written by a name that resolves back to that object alone. A pipeline gets its folder (`\team-a\deploy`) when two pipelines share its name.
 - No secret value appears. A secret variable is written as `secret: true` with no value. A service connection's credential is never written; a parameter the API returns as null, or whose name reads as a credential, is listed under `secretParameters` with no value.
@@ -173,7 +173,6 @@ What cannot be written that way is left out and named in a comment at the top of
 | A variable group linked to Key Vault | `reconcile` reports it and does not write it. |
 | A hosted agent pool, and the queue of a hosted or autoProvision pool | The warden has nothing to set on the pool, and the service places those queues. |
 | A second approval or business hours check, task checks that share a name, a task check with no name, and a check of another type | `reconcile` manages one of each and keys a task check on its name. |
-| A cycle that writes no dump | Its sections are left out, and the comment names it. |
 
 A public project is written with its other sections and named in a comment: visibility is not a policy field, and `reconcile` warns about it.
 
@@ -185,7 +184,7 @@ A public project is written with its other sections and named in a comment: visi
 
 ## report
 
-`report` says what the warden holds in the organization and what it cannot. It reads the policy as `reconcile` does, runs a dry run of every registered cycle, and prints the result. It sends only GET requests, and POST only where a cycle lists one as a read. `azure-devops-warden report --help` prints the flags.
+`report` says what the warden holds in the organization and what it cannot. It reads the policy as `reconcile` does, runs a dry run of every registered cycle, and prints the result without sending a single write. `azure-devops-warden report --help` prints the flags.
 
 ```sh
 azure-devops-warden report --org acme --token-env AZDO_TOKEN --out report.md

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../config/types.js";
 import { pipelinePermissionsCycle as cycle } from "./pipeline-permissions.js";
+import { buildReport } from "../report/report.js";
 import { diffContext, fakeClient, makeBudget, projectScope, type FakeAnswer } from "./_testutil.js";
 
 const P = "Platform/_apis/pipelines/pipelinepermissions";
@@ -160,5 +161,72 @@ describe("pipeline-permissions cycle", () => {
     const r = await plan({ serviceConnections: { "azure-prod": { pipelines: ["deploy-api"] } } }, { [`GET ${P}/endpoint/ep-1`]: permissions(true, []) });
     expect(cycle.fieldPath(r.scope, r.entries[0], "pipelines")).toBe("orgs.acme.projects.Platform.serviceConnections[\"azure-prod\"].pipelines");
     expect(cycle.fieldPath(r.scope, { ...r.entries[0], key: "repository/api" }, "allPipelines")).toBe("orgs.acme.projects.Platform.repos.api.pipelines");
+  });
+
+  describe("dump", () => {
+    const dumpRoutes: Record<string, FakeAnswer> = {
+      "GET Platform/_apis/serviceendpoint/endpoints": [{ id: "ep-1", name: "azure-prod" }],
+      "GET Platform/_apis/distributedtask/environments": [{ id: 5, name: "prod" }],
+      "GET Platform/_apis/distributedtask/variablegroups": [
+        { id: 7, name: "app-settings", type: "Vsts" },
+        { id: 8, name: "vault", type: "AzureKeyVault" },
+      ],
+      "GET Platform/_apis/distributedtask/queues": [
+        { id: 3, name: "Self Hosted", pool: { name: "Self Hosted" } },
+        { id: 4, name: "Azure Pipelines", pool: { name: "Azure Pipelines", isHosted: true } },
+        { id: 6, name: "Auto", pool: { name: "Auto" } },
+      ],
+      "GET _apis/distributedtask/pools": [{ id: 1, name: "Self Hosted" }, { id: 2, name: "Auto", autoProvision: true }],
+      "GET Platform/_apis/git/repositories": [{ id: "repo-1", name: "api" }],
+      "GET _apis/projects": [{ id: "proj-1", name: "Platform" }],
+      "GET Platform/_apis/build/definitions": DEFS,
+      [`GET ${P}/endpoint/ep-1`]: permissions(true, []),
+      [`GET ${P}/environment/5`]: permissions(false, []),
+      [`GET ${P}/variablegroup/7`]: permissions(false, [14, 11]),
+      [`GET ${P}/queue/3`]: permissions(false, [12]),
+      [`GET ${P}/repository/proj-1.repo-1`]: permissions(false, [13]),
+    };
+
+    it("writes only pipelines, skipping Key Vault groups and hosted or provisioned queues", async () => {
+      const client = fakeClient(dumpRoutes);
+      const part = await cycle.dump!({ client, scope: projectScope("Platform"), budget: makeBudget(), projects: ["Platform"] });
+      expect(part.config).toEqual({
+        serviceConnections: { "azure-prod": { pipelines: "all" } },
+        environments: { prod: { pipelines: [] } },
+        variableGroups: { "app-settings": { pipelines: ["\\legacy\\deploy-web", "deploy-api"] } },
+        agentQueues: { "Self Hosted": { pipelines: ["build-api"] } },
+        repos: { api: { pipelines: ["\\deploy-web"] } },
+      });
+      expect(part.notes ?? []).toEqual([]);
+      expect(client.writes()).toEqual([]);
+    });
+
+    it("reconciles to no changes against the state it was read from", async () => {
+      const part = await cycle.dump!({ client: fakeClient(dumpRoutes), scope: projectScope("Platform"), budget: makeBudget(), projects: ["Platform"] });
+      const r = await plan(part.config as ProjectConfig, dumpRoutes);
+      expect(r.errors).toEqual([]);
+      expect(r.entries).toEqual([]);
+    });
+
+    it("leaves out a resource whose authorized pipeline has no name, and says so", async () => {
+      const routes = { ...dumpRoutes, [`GET ${P}/environment/5`]: permissions(false, [99]) };
+      const part = await cycle.dump!({ client: fakeClient(routes), scope: projectScope("Platform"), budget: makeBudget(), projects: ["Platform"] });
+      expect((part.config as ProjectConfig).environments).toBeUndefined();
+      expect(part.notes).toEqual([expect.stringContaining("environment prod: an authorized pipeline has no name")]);
+    });
+  });
+
+  it("counts one declared object per resource with pipelines, which is what report holds", async () => {
+    const config: ProjectConfig = { environments: { prod: { pipelines: "all" }, qa: { description: "x" } }, agentQueues: { build: { pipelines: [] } } };
+    const desired = cycle.buildDesired(projectScope("Platform", config))!;
+    expect(cycle.declaredObjects).toBeUndefined();
+    expect(Object.keys(desired)).toEqual(["environment/prod", "agent-queue/build"]);
+    const report = await buildReport({
+      organization: "acme",
+      config: { orgs: { acme: { projects: { Platform: config } } } },
+      client: fakeClient({ ...BASE, [`GET ${P}/environment/5`]: permissions(true, []), [`GET ${P}/queue/3`]: permissions(false, [12]) }),
+      cycles: [cycle],
+    });
+    expect(report.held).toEqual([expect.objectContaining({ cycle: "pipeline-permissions", declared: 2, matching: 1, drifted: { create: 0, update: 1, delete: 0 } })]);
   });
 });

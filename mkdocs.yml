@@ -24,6 +24,7 @@ nav:
   - Policy: POLICY.md
   - CLI: CLI.md
   - Cycles: CYCLES.md
+  - CI: CI.md
 
 markdown_extensions:
   - admonition
