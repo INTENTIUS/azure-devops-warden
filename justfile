@@ -21,8 +21,18 @@ build:
 install:
     npm ci
 
+# The hermetic end-to-end suite: the mock Azure DevOps on localhost and the built CLI
+e2e: build
+    npx vitest run --config vitest.e2e.config.ts
+
+# The live suite against a real organization (see e2e/README.md). A person starts it:
+# it asks for `run` at a terminal and stops with exit 3 otherwise.
+e2e-live:
+    @scripts/human-gate.sh e2e-live
+    npx vitest run --config vitest.live.config.ts
+
 # The local gate: what CI runs
-check: tsc test build
+check: tsc test build e2e
 
 # Build the docs site locally (requires `pip install mkdocs-material`)
 docs:

@@ -20,6 +20,7 @@ theme:
 
 nav:
   - Home: README.md
+  - Setup: SETUP.md
 
 markdown_extensions:
   - admonition

@@ -7,5 +7,6 @@ rm -rf docs
 mkdir -p docs
 
 cp README.md docs/
+cp SETUP.md docs/
 
 echo ">> staged docs/ for mkdocs"
