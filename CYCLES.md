@@ -76,7 +76,7 @@ A project's `repos` section is keyed by repository name. The list call documents
 
 A declared repository that does not exist is created, with a second request to set `defaultBranch` or `archived` when the policy gives one. A repository the policy does not name is in no change, and `owned` does not alter that.
 
-The service sets a default branch only to a branch the repository has. A repository with no commits has no branch, so for it the change fails with the service's message, which names the ref (`TF401020`), and the run exits 3. A repository created by the warden is empty, so a `defaultBranch` declared on it fails the same way until the branch is pushed. A later run then sets it.
+The service sets a default branch only to a branch the repository has. A repository with no commits has no branch. For it the change fails with the service's `TF401020` message naming the ref, and the run exits 3. A repository created by the warden is empty, so a `defaultBranch` declared on it fails the same way until the branch is pushed. A later run then sets it. `archived` on a new repository is written on its own and is not lost to that failure.
 
 When the project does not exist under its declared name, a dry run reads it under `previously`; a project with `create: true` is read as having no repositories; any other missing project is reported. In an apply the `projects` cycle runs first, so a created or renamed project is there when this cycle runs.
 

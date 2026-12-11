@@ -110,10 +110,11 @@ export const reposCycle = defineCycle({
       const after = entry.after as Desired;
       const projectId = await client.projectId(scope.project, budget);
       const created = await client.send<ApiRepo>("POST", "repositories", base, { name: entry.key, project: { id: projectId } }, budget);
-      const patch: Record<string, unknown> = {};
-      if (after.defaultBranch !== undefined) patch.defaultBranch = after.defaultBranch;
-      if (after.archived === true) patch.isDisabled = true;
-      if (Object.keys(patch).length > 0) await client.send("PATCH", "repositories", `${base}/${encodeURIComponent(created.id)}`, patch, budget);
+      const path = `${base}/${encodeURIComponent(created.id)}`;
+      // Two writes: a new repository has no branch, so the service refuses the
+      // default branch, and that refusal must not take `archived` with it.
+      if (after.archived === true) await client.send("PATCH", "repositories", path, { isDisabled: true }, budget);
+      if (after.defaultBranch !== undefined) await client.send("PATCH", "repositories", path, { defaultBranch: after.defaultBranch }, budget);
       return;
     }
     if (entry.kind === "update") {
