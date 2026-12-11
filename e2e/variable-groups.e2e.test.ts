@@ -14,7 +14,7 @@ import { createRequestBudget } from "../src/auth/budget.js";
 import { createClient } from "../src/auth/client.js";
 import { API_URL_ENV } from "../src/auth/options.js";
 import { Secret } from "../src/auth/secret.js";
-import { listVariableGroups } from "../src/cycles/_variable-groups.js";
+import { getVariableGroup, listVariableGroups } from "../src/cycles/_variable-groups.js";
 import { startMock, type RunningMock } from "./mock-azure-devops/server.mjs";
 
 const run = promisify(execFile);
@@ -179,7 +179,10 @@ orgs:
     const cwd = dirWith(policy("", "              LOG: { value: info }", "            sharedWith: [Data]\n"));
     expect((await cli(["--mode", "apply"], cwd)).code).toBe(0);
     expect((await stored()).secrets).toEqual({});
-    const [g] = await groups();
+    const [listed] = await groups();
+    // The list returns the references as null, as the service does; the read by id carries them.
+    expect(listed.variableGroupProjectReferences).toBeNull();
+    const g = await getVariableGroup(createClient({ organization: "acme", auth: "bearer", token: new Secret(mock.tokens.bearer), apiUrl: mock.url }), "Platform", listed.id, createRequestBudget(10));
     expect(g.variableGroupProjectReferences?.map((r) => r.projectReference?.name).sort()).toEqual(["Data", "Platform"]);
     expect((await cli([], cwd)).stdout).toContain("no changes");
   });

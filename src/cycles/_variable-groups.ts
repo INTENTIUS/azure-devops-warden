@@ -23,7 +23,8 @@ export interface ApiVariableValue {
 
 export interface ApiVariableGroupRef {
   name?: string;
-  description?: string;
+  /** Where the service keeps the group's description for this project. */
+  description?: string | null;
   projectReference?: { id?: string; name?: string };
 }
 
@@ -36,7 +37,8 @@ export interface ApiVariableGroup {
   type?: string;
   providerData?: unknown;
   variables?: Record<string, ApiVariableValue>;
-  variableGroupProjectReferences?: ApiVariableGroupRef[];
+  /** Null in the list; a read by id carries them. */
+  variableGroupProjectReferences?: ApiVariableGroupRef[] | null;
 }
 
 /** The project-scoped route: list and get. */

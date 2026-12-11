@@ -14,6 +14,12 @@
  * that sends null for such a parameter keeps the stored value, and one that
  * sends a value replaces it, so a test can see whether a run rewrote a secret
  * (`secretWrites` in the change answer, and `storedSecret`).
+ *
+ * As the service does, the description lives on each project reference
+ * (`serviceEndpointProjectReferences[].description`). The project list reports
+ * the description of that project's reference, an empty string when it has
+ * none. The top-level `description` of a POST or PUT is ignored; a PUT sets
+ * the description of each reference it sends.
  */
 
 import { badRequest, list, noContent, notFound, ok } from "../http.mjs";
@@ -22,7 +28,8 @@ import { findProject } from "./projects.mjs";
 const SECRET_PARAMETER = /(key|password|secret|token|certificate)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function view(org, e) {
+/** The endpoint as a read in `projectId` returns it. */
+function view(org, e, projectId = e.refs[0]?.projectId) {
   const parameters = {};
   for (const [k, v] of Object.entries(e.parameters)) parameters[k] = SECRET_PARAMETER.test(k) ? null : v;
   const out = {
@@ -31,7 +38,7 @@ function view(org, e) {
     name: e.name,
     type: e.type,
     url: e.url,
-    description: e.description,
+    description: e.refs.find((r) => r.projectId === projectId)?.description ?? "",
     authorization: { parameters, scheme: e.scheme },
     isShared: e.refs.length > 1,
     isReady: e.isReady,
@@ -39,7 +46,7 @@ function view(org, e) {
     serviceEndpointProjectReferences: e.refs.map((r) => ({
       projectReference: { id: r.projectId, name: org.projects.get(r.projectId)?.name },
       name: r.name,
-      ...(r.description === undefined ? {} : { description: r.description }),
+      ...(typeof r.description === "string" ? { description: r.description } : {}),
     })),
   };
   if (e.operationStatus !== undefined) out.operationStatus = e.operationStatus;
@@ -87,13 +94,12 @@ export default {
       const project = findProject(org, pname);
       for (const [name, s] of Object.entries(p.serviceEndpoints ?? {})) {
         const id = ctx.newId();
-        const refs = [project, ...(s.sharedWith ?? []).map((n) => findProject(org, n)).filter(Boolean)].map((x) => ({ projectId: x.id, name }));
+        const refs = [project, ...(s.sharedWith ?? []).map((n) => findProject(org, n)).filter(Boolean)].map((x) => ({ projectId: x.id, name, description: s.description }));
         org.endpoints.set(id, {
           id,
           name,
           type: s.type ?? "generic",
           url: s.url ?? "https://example.invalid",
-          description: s.description ?? "",
           scheme: s.scheme ?? "UsernamePassword",
           parameters: { ...(s.parameters ?? {}) },
           secretWrites: 0,
@@ -111,6 +117,7 @@ export default {
    * Out-of-band change:
    *   `{ area: "serviceEndpoints", org, project, create: { name, type?, url?, ... } }`   same keys as a seed entry
    *   `{ area: "serviceEndpoints", org, project, endpoint, set: { url?, description?, scheme?, parameters?, data?, isReady?, operationStatus? } }`
+   *     (`description` is set on the reference of `project`, or on every reference without one)
    *   `{ area: "serviceEndpoints", org, project, endpoint, delete: true }`
    *   `{ area: "serviceEndpoints", org, endpoint, project?, read: true }`   the stored secrets and counts, for a test
    */
@@ -128,7 +135,11 @@ export default {
       return { status: 204 };
     }
     const set = body.set ?? {};
-    for (const k of ["url", "description", "scheme", "isReady", "operationStatus"]) if (k in set) e[k] = set[k];
+    for (const k of ["url", "scheme", "isReady", "operationStatus"]) if (k in set) e[k] = set[k];
+    if ("description" in set) {
+      const project = body.project ? findProject(org, body.project) : undefined;
+      for (const r of e.refs) if (!project || r.projectId === project.id) r.description = set.description;
+    }
     Object.assign(e.parameters, set.parameters ?? {});
     Object.assign(e.data, set.data ?? {});
     return { status: 200, body: view(org, e) };
@@ -145,7 +156,7 @@ export default {
         const failed = ctx.query.get("includeFailed") === "true";
         return list(
           ctx,
-          [...ctx.org.endpoints.values()].filter((e) => e.refs.some((r) => r.projectId === p.id) && (failed || e.isReady !== false)).map((e) => view(ctx.org, e)),
+          [...ctx.org.endpoints.values()].filter((e) => e.refs.some((r) => r.projectId === p.id) && (failed || e.isReady !== false)).map((e) => view(ctx.org, e, p.id)),
         );
       },
     },
@@ -171,7 +182,6 @@ export default {
           name: b.name,
           type: b.type,
           url: b.url ?? null,
-          description: b.description ?? "",
           scheme: b.authorization?.scheme,
           parameters: { ...(b.authorization?.parameters ?? {}) },
           secretWrites: 0,
@@ -195,7 +205,14 @@ export default {
         put(e, "name", b.name);
         put(e, "type", b.type);
         if ("url" in b) e.url = b.url;
-        put(e, "description", b.description);
+        if (Array.isArray(b.serviceEndpointProjectReferences)) {
+          const { refs, error } = refsFrom(ctx.org, b.serviceEndpointProjectReferences);
+          if (error) return badRequest(error);
+          for (const sent of refs) {
+            const r = e.refs.find((x) => x.projectId === sent.projectId);
+            if (r) r.description = sent.description;
+          }
+        }
         if (b.authorization) {
           put(e, "scheme", b.authorization.scheme);
           for (const [k, v] of Object.entries(b.authorization.parameters ?? {})) {

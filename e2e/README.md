@@ -25,7 +25,7 @@ Organizations, then the areas in `mock-azure-devops/areas/`:
 | Area | Endpoints |
 |---|---|
 | projects | `GET _apis/projects` (with `$top`, `$skip`, `continuationToken`, `stateFilter`), `GET _apis/projects/{projectId}` |
-| repositories | list per project and across the organization, get by id or name, create, update (`name`, `defaultBranch`, `isDisabled`), delete |
+| repositories | list per project and across the organization, get by id or name, create, update (`name`, `defaultBranch`, `isDisabled`), delete, push, and create or delete branches. An update to a default branch the repository does not have is a 404 (`TF401020`). |
 
 Auth is a bearer token or a PAT sent as Basic with an empty user, checked against the mock's own tokens; anything else is a 401.
 
@@ -57,7 +57,7 @@ A cycle adds its endpoints by writing one module in `mock-azure-devops/areas/` o
 
 ## The cycle scenarios
 
-`scenarios.ts` holds one set of scenarios for the seven cycles the epic names: pipeline settings, branch policies, service connections, pipeline permissions, environments with their checks, variable groups and agent queues (default branch on an empty repository comes with them). Each declares a policy, then:
+`scenarios.ts` holds one set of scenarios for the seven cycles the epic names: pipeline settings, branch policies, service connections, pipeline permissions, environments with their checks, variable groups and agent queues. Two repository scenarios come with them: a default branch on an empty repository, and one on a branch that exists. Each declares a policy, then:
 
 1. a dry run shows the plan and writes nothing;
 2. an apply makes it;
@@ -97,12 +97,24 @@ Without the organization, token and project it skips with one line saying which 
 
 The suite starts only if the project exists under exactly the name in the variable and holds no policy configuration. Every object it creates is named `adw-<six hex digits>-...`, with a new prefix each run, and the cleanup deletes by that prefix and nothing else. Before an apply that can delete a service connection, variable group, environment or agent queue, it lists the project's objects of that type and stops if any lacks the prefix (a queue of a hosted or auto-provisioned pool is not counted: the cycle never removes those). Policy configurations carry no name, so the suite refuses a project that already has any.
 
-Created and deleted in the project: one repository with a commit on `main` and one YAML pipeline, one empty repository, three branch policy configurations (one project-wide), a service connection, a variable group with a secret variable, an environment with a business hours check, agent queues, and the pipeline permissions on a second set of a service connection, environment, variable group, queue and the repository. Created and deleted in the organization: two agent pools. A deleted repository stays in the project's recycle bin. The run changes `statusBadgesArePrivate` in the project's pipeline settings and sets it back at the end.
+Created and deleted in the project: one repository with a commit on `main` and one YAML pipeline, one empty repository, one repository with a commit on `main` and a branch `trunk`, three branch policy configurations (one project-wide), a service connection, a variable group with a secret variable, an environment with a business hours check, agent queues, and the pipeline permissions on a second set of a service connection, environment, variable group, queue and the repository. Created and deleted in the organization: two agent pools. A deleted repository stays in the project's recycle bin. The pipeline settings scenario needs a setting the organization does not hold. It tries `statusBadgesArePrivate` and then `publishPipelineMetadata`, flipping each and setting it back, and uses the first that changes. It sets that one back at the end, and the cleanup sets both to their values at the start.
 
 The secret values are `adw-<run>-...-secret-value` strings of the suite's own, passed through `AZDO_SECRET_*` variables and never printed.
 
 ### What the run settles
 
-Each is an assertion in the suite: the policy type display names in `policy/types`; the spelling of the `defaultBranch` match kind as the service stores it; that a check's `timeout` is stored as declared; that the variable group PUT the warden sends, with a null secret, leaves the variable secret (the service never returns the value, so only that is read back); that a variable group with no variable is refused; that the service answers all five `resourceType` values; that a default branch can be set on an empty repository; that the environment delete route removes the environment; and that a bad token gets a 203 sign-in page and the CLI exits 3 naming the organization.
+Each is an assertion in the suite. The first run against a real organization settled the points below, and the mock now behaves the same way.
+
+- Policy types are found in `policy/types` by display name.
+- A default-branch policy scope needs `refName: null`. Without the property the service refuses the configuration (`TF402457`). It stores the match kind as `DefaultBranch`.
+- A check's `timeout` is stored as declared.
+- Variable groups and service connections keep their description on each project reference. A top-level `description` in a write does not change it. The variable group list returns the references as null, and a read by id carries them.
+- The variable group PUT the warden sends, with a null secret, leaves the variable secret. The service never returns the value, so only that is read back.
+- A variable group with no variable is refused.
+- The service answers all five `resourceType` values of pipeline permissions.
+- A default branch must exist. On an empty repository the service refuses it with a 404 naming the ref (`TF401020`), and the CLI exits 3. On a branch that exists it is set.
+- An organization-level setting can hold a project's pipeline setting, so the pipeline settings scenario uses one the project lets change.
+- The environment delete route removes the environment.
+- A bad token is sent to sign in: a redirect (302) to the `_signin` page, or a 203 with the sign-in page. With redirects suppressed it gets a 401. The CLI exits 3 naming the organization.
 
 Not covered: approval and task checks (they need an approver identity and a task definition id of the organization).

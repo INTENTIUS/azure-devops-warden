@@ -60,8 +60,7 @@ orgs:
             defaultBranch: trunk
           web:
             archived: true
-          docs:
-            defaultBranch: main
+          docs: {}
       Fresh:
         create: true
         description: New project
@@ -142,7 +141,7 @@ describe("repos cycle", () => {
     expect(plan.code).toBe(0);
     expect(plan.stdout).toContain('project:acme/Platform repos: update repo api defaultBranch: "refs/heads/main" -> "refs/heads/trunk"');
     expect(plan.stdout).toContain("update repo web archived: false -> true");
-    expect(plan.stdout).toContain('create repo docs defaultBranch: "refs/heads/main"');
+    expect(plan.stdout).toContain("create repo docs");
     expect(plan.stdout + plan.stderr).not.toMatch(GUID);
 
     expect((await reconcile(cwd, "apply", "repos")).code).toBe(0);
@@ -166,8 +165,18 @@ describe("repos cycle", () => {
     expect((await reconcile(cwd, "dry-run", "repos")).stdout).toContain("no changes");
   });
 
+  it("a repository created with a default branch is made, and the default branch fails until the branch exists", async () => {
+    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Platform:\n        repos:\n          docs:\n            defaultBranch: main\n");
+    const applied = await reconcile(cwd, "apply", "repos");
+    expect(applied.code).toBe(3);
+    expect(applied.stdout).toContain("applied 0, failed 1");
+    expect(applied.stderr).toContain("TF401020: The Git ref with name refs/heads/main does not exist");
+    const plan = await reconcile(cwd, "dry-run", "repos");
+    expect(plan.stdout).toContain('update repo docs defaultBranch: <unset> -> "refs/heads/main"');
+  });
+
   it("creates a project and then its repositories in one apply", async () => {
-    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Fresh:\n        create: true\n        repos:\n          app:\n            defaultBranch: main\n");
+    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Fresh:\n        create: true\n        repos:\n          app: {}\n");
     const dry = await reconcile(cwd, "dry-run");
     expect(dry.code).toBe(0);
     expect(dry.stdout).toContain("create project Fresh");

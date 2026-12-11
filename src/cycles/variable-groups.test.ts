@@ -172,6 +172,22 @@ describe("variable-groups cycle", () => {
       expect(Object.keys(body.variables)).toEqual(["plain", "keep", "token", "extra"]);
     });
 
+    it("a description change is sent on every project reference, where the service keeps it", async () => {
+      const p = await plan({ variableGroups: { shared: { description: "new", sharedWith: ["Data"] } } });
+      await cycle.apply({ client: p.client, scope: p.scope, budget: makeBudget() }, p.entries[0]);
+      const refs = (p.client.writes()[0].body as { variableGroupProjectReferences: Array<{ description?: string; projectReference: { id: string } }> }).variableGroupProjectReferences;
+      expect(refs.map((r) => [r.projectReference.id, r.description])).toEqual([
+        [PID, "new"],
+        [OTHER, "new"],
+      ]);
+    });
+
+    it("a variable write sends the live description back on each reference", async () => {
+      const p = await plan({ variableGroups: { shared: { variables: { plain: { value: "2" } } } } });
+      await cycle.apply({ client: p.client, scope: p.scope, budget: makeBudget() }, p.entries[0]);
+      expect(p.client.writes()[0].body).toMatchObject({ variableGroupProjectReferences: [{ description: "old", projectReference: { id: PID } }] });
+    });
+
     it("creates a group with its variables, reading each secret from AZDO_SECRET_<GROUP>_<NAME>, and shares it", async () => {
       process.env.AZDO_SECRET_NEWGRP_KEY = SECRET_VALUE;
       const p = await plan({ variableGroups: { newgrp: { description: "d", sharedWith: ["Data", "Platform"], variables: { a: { value: "1" }, key: { secret: true, isReadOnly: true } } } } });
@@ -237,6 +253,16 @@ describe("variable-groups cycle", () => {
   });
 
   describe("sharedWith", () => {
+    it("reads a group by id for its references when the list returns them as null, and only when sharedWith is declared", async () => {
+      const listed = routes({ [`GET ${LIST}`]: [{ ...GROUP, variableGroupProjectReferences: null }, { ...KV, variableGroupProjectReferences: null }], [`GET ${LIST}/7`]: { ...GROUP, variableGroupProjectReferences: [ref(PID, "Platform"), ref(OTHER, "Data")] } });
+      const shared = await plan({ variableGroups: { shared: { sharedWith: ["Data"] } } }, listed);
+      expect(shared.entries).toEqual([]);
+      expect(shared.client.calls.filter((c) => c.path === `${LIST}/7`)).toHaveLength(1);
+      const plain = await plan({ variableGroups: { shared: { description: "old" } } }, listed);
+      expect(plain.entries).toEqual([]);
+      expect(plain.client.calls.filter((c) => c.path === `${LIST}/7`)).toHaveLength(0);
+    });
+
     it("diffs the other projects by name and ignores the group's own project", async () => {
       expect((await plan({ variableGroups: { shared: { sharedWith: ["Platform"] } } })).entries).toEqual([]);
       const p = await plan({ variableGroups: { shared: { sharedWith: ["Data"] } } });

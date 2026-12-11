@@ -117,7 +117,7 @@ The token is read only from the variable `--token-env` names. The warden never t
 
 ## Access errors
 
-When Azure DevOps answers with 401, 403 or a sign-in page, the warden stops with exit code 3 and one message that names the organization and says the identity is missing, expired or lacks access. Check that the token is current, that the identity is a member of the organization with an access level, and that it holds the permissions above.
+When Azure DevOps answers with 401 or 403, or sends the request to its sign-in page (a 302 redirect or a 203 page), the warden stops with exit code 3 and one message that names the organization and says the identity is missing, expired or lacks access. Check that the token is current, that the identity is a member of the organization with an access level, and that it holds the permissions above.
 
 ## Rate limits and the request budget
 

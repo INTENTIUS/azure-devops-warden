@@ -158,10 +158,10 @@ describe("branch-policies cycle", () => {
       });
     });
 
-    it("comment-resolution and work-item-linking carry only the scope; defaultBranch has no repository and no refName", async () => {
+    it("comment-resolution and work-item-linking carry only the scope; defaultBranch has no repository and refName null", async () => {
       const r = await plan({ branchPolicies: [{ type: "comment-resolution", matchKind: "defaultBranch", isBlocking: false }, { type: "work-item-linking", refName: "main" }] });
       const w = await applyAll(r);
-      expect(w[0].body).toEqual({ isEnabled: true, isBlocking: false, type: { id: T["Comment requirements"] }, settings: { scope: [{ repositoryId: null, matchKind: "defaultBranch" }] } });
+      expect(w[0].body).toEqual({ isEnabled: true, isBlocking: false, type: { id: T["Comment requirements"] }, settings: { scope: [{ repositoryId: null, refName: null, matchKind: "defaultBranch" }] } });
       expect(w[1].body).toMatchObject({ type: { id: T["Work item linking"] }, settings: { scope: [{ repositoryId: null, refName: "refs/heads/main", matchKind: "exact" }] } });
       expect(r.entries.map((e) => e.key)).toEqual(["*/comment-resolution:<default>", "*/work-item-linking:refs/heads/main"]);
     });
@@ -195,6 +195,19 @@ describe("branch-policies cycle", () => {
         type: { id: MIN },
         settings: { minimumApproverCount: 2, creatorVoteCounts: false, allowDownvotes: true, scope: [onMain()] },
       });
+    });
+
+    it("a default-branch configuration read back as DefaultBranch with refName null matches, and its update sends refName null", async () => {
+      const dflt = { refName: null, matchKind: "DefaultBranch", repositoryId: null };
+      const same = await plan({ branchPolicies: [{ type: "minimum-reviewers", matchKind: "defaultBranch", minimumApproverCount: 1 }] }, [cfg({ id: 21, type: MIN, scope: dflt, settings: { minimumApproverCount: 1 } })]);
+      expect(same.entries).toEqual([]);
+      const r = await plan(
+        { branchPolicies: [{ type: "minimum-reviewers", matchKind: "defaultBranch", minimumApproverCount: 2 }] },
+        [cfg({ id: 22, type: MIN, scope: { repositoryId: null, matchKind: "DefaultBranch" }, settings: { minimumApproverCount: 1 } })],
+      );
+      expect(r.lines).toEqual(["project:acme/Platform branch-policies: update branch-policy */minimum-reviewers:<default> minimumApproverCount: 1 -> 2"]);
+      const [w] = await applyAll(r);
+      expect((w.body as { settings: { scope: unknown[] } }).settings.scope).toEqual([{ repositoryId: null, matchKind: "DefaultBranch", refName: null }]);
     });
 
     it("a delete is by id, and only with owned", async () => {

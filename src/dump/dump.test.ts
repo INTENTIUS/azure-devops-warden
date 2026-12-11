@@ -137,11 +137,14 @@ describe("parseDumpArgs", () => {
 
 describe("secrets in a cycle's dump", () => {
   it("variable-groups writes a secret variable as secret: true, never its value, and leaves a Key Vault group out", async () => {
+    const app = { id: 1, name: "app", type: "Vsts", variables: { KEY: { value: "leaked-if-written", isSecret: true }, PLAIN: { value: "v", isReadOnly: true } } };
     const client = fakeClient({
+      // The list returns the references as null; the dump reads each group it writes by id for them.
       "GET Platform/_apis/distributedtask/variablegroups": [
-        { id: 1, name: "app", type: "Vsts", variables: { KEY: { value: "leaked-if-written", isSecret: true }, PLAIN: { value: "v", isReadOnly: true } } },
-        { id: 2, name: "vault", type: "AzureKeyVault", variables: { k: { value: null, isSecret: true } } },
+        { ...app, variableGroupProjectReferences: null },
+        { id: 2, name: "vault", type: "AzureKeyVault", variables: { k: { value: null, isSecret: true } }, variableGroupProjectReferences: null },
       ],
+      "GET Platform/_apis/distributedtask/variablegroups/1": { ...app, variableGroupProjectReferences: [{ name: "app", projectReference: { id: "p1", name: "Platform" } }] },
     });
     const part = await variableGroupsCycle.dump!({ client, scope: projectScope("Platform"), budget: makeBudget(), projects: ["Platform"] });
     expect(part.config).toEqual({ variableGroups: { app: { variables: { KEY: { secret: true }, PLAIN: { value: "v", isReadOnly: true } } } } });

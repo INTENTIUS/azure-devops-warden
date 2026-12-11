@@ -296,6 +296,13 @@ export async function cleanup(t: Target, keepPolicies: ReadonlySet<number>, rest
 
 const SCENARIO_TIMEOUT = 600_000;
 
+/**
+ * The pipeline settings the settings scenario may use, in the order it tries
+ * them. Each is one the policy schema accepts; an organization-level setting
+ * can hold any of them in a project.
+ */
+const SETTING_CANDIDATES = ["statusBadgesArePrivate", "publishPipelineMetadata"] as const;
+
 /** What the cycles' secret variables carry in these scenarios. Never printed. */
 const secretValue = (t: Target, what: string): string => `${t.prefix}-${what}-secret-value`;
 
@@ -327,7 +334,10 @@ export function defineScenarios(getTarget: () => Target): void {
     const t = T();
     const problems = await cleanup(t, policyIdsAtStart, async () => {
       if (settingsBefore === undefined) return;
-      await ok(t, "PATCH", `${t.project}/_apis/build/generalsettings`, { version: V.buildGeneralSettings, body: { statusBadgesArePrivate: settingsBefore.statusBadgesArePrivate } });
+      for (const field of SETTING_CANDIDATES) {
+        if (typeof settingsBefore[field] !== "boolean") continue;
+        await ok(t, "PATCH", `${t.project}/_apis/build/generalsettings`, { version: V.buildGeneralSettings, body: { [field]: settingsBefore[field] } });
+      }
     });
     if (problems.length > 0) throw new Error(`cleanup left things behind under the prefix ${t.prefix}:\n${problems.join("\n")}`);
   }, 600_000);
@@ -341,32 +351,55 @@ export function defineScenarios(getTarget: () => Target): void {
     }
   });
 
-  it("pipeline settings: plan, apply, drift, correction", async () => {
+  it("pipeline settings: plan, apply, drift, correction, on a setting the organization does not hold", async () => {
     const t = T();
-    const read = async () => (await ok(t, "GET", `${t.project}/_apis/build/generalsettings`, { version: V.buildGeneralSettings })).body as Rec;
-    const now = (await read()).statusBadgesArePrivate as boolean;
-    const policy = policyFor(t, { pipelineSettings: { statusBadgesArePrivate: !now } });
+    const path = `${t.project}/_apis/build/generalsettings`;
+    const read = async () => (await ok(t, "GET", path, { version: V.buildGeneralSettings })).body as Rec;
+    const patch = (body: Rec) => ok(t, "PATCH", path, { version: V.buildGeneralSettings, body });
+
+    // An organization-level setting can hold a project's value: a PATCH is answered and the value stays.
+    // Try each candidate, flipping it and setting it back, and use the first one the project lets change.
+    let field: string | undefined;
+    const held: string[] = [];
+    for (const candidate of SETTING_CANDIDATES) {
+      const before = (await read())[candidate];
+      if (typeof before !== "boolean") continue;
+      const flipped = await patch({ [candidate]: !before });
+      await patch({ [candidate]: before });
+      if (flipped.body?.[candidate] === !before) {
+        field = candidate;
+        break;
+      }
+      held.push(candidate);
+    }
+    if (field === undefined) throw new Error(`the organization holds every pipeline setting the scenario can use (${held.join(", ")}); allow one of them to change in the project`);
+
+    const now = (await read())[field] as boolean;
+    const policy = policyFor(t, { pipelineSettings: { [field]: !now } });
 
     const dry = await reconcile(t, policy, "dry-run", "pipeline-settings");
     expect(dry.code, dry.all).toBe(0);
-    expect(dry.stdout).toContain(`${scopeOf(t)} pipeline-settings: update pipeline-settings ${t.project} statusBadgesArePrivate: ${now} -> ${!now}`);
-    expect((await read()).statusBadgesArePrivate).toBe(now);
+    expect(dry.stdout).toContain(`${scopeOf(t)} pipeline-settings: update pipeline-settings ${t.project} ${field}: ${now} -> ${!now}`);
+    expect((await read())[field]).toBe(now);
 
     const applied = await reconcile(t, policy, "apply", "pipeline-settings");
     expect(applied.code, applied.all).toBe(0);
     expect(applied.stdout).toContain("applied 1, failed 0");
-    expect((await read()).statusBadgesArePrivate).toBe(!now);
+    expect((await read())[field]).toBe(!now);
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "pipeline-settings"), "pipeline-settings");
 
-    await ok(t, "PATCH", `${t.project}/_apis/build/generalsettings`, { version: V.buildGeneralSettings, body: { statusBadgesArePrivate: now } });
+    await patch({ [field]: now });
     const drift = await reconcile(t, policy, "dry-run", "pipeline-settings");
-    expect(drift.stdout).toContain(`statusBadgesArePrivate: ${now} -> ${!now}`);
+    expect(drift.stdout).toContain(`${field}: ${now} -> ${!now}`);
     expect((await reconcile(t, policy, "apply", "pipeline-settings")).code).toBe(0);
-    expect((await read()).statusBadgesArePrivate).toBe(!now);
+    expect((await read())[field]).toBe(!now);
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "pipeline-settings"), "pipeline-settings");
+
+    await patch({ [field]: now });
+    expect((await read())[field], "the setting is back to its value before the scenario").toBe(now);
   }, SCENARIO_TIMEOUT);
 
-  it("repositories: a default branch can be set on an empty repository", async () => {
+  it("repositories: a default branch that does not exist is refused on an empty repository, and the apply exits 3 naming the ref", async () => {
     const t = T();
     const repo = name("empty");
     const { id } = await t.fixtures.emptyRepo(repo);
@@ -374,6 +407,30 @@ export function defineScenarios(getTarget: () => Target): void {
     const dry = await reconcile(t, policy, "dry-run", "repos");
     expect(dry.code, dry.all).toBe(0);
     expect(dry.stdout).toContain(`update repo ${repo}`);
+    const applied = await reconcile(t, policy, "apply", "repos");
+    expect(applied.code, applied.all).toBe(3);
+    expect(applied.stdout).toContain("applied 0, failed 1");
+    expect(applied.all).toContain("TF401020");
+    expect(applied.all).toContain("refs/heads/trunk");
+    const live = await ok(t, "GET", `${t.project}/_apis/git/repositories/${id}`, { version: V.repositories });
+    expect(live.body.defaultBranch, "an empty repository has no default branch").toBeUndefined();
+  }, SCENARIO_TIMEOUT);
+
+  it("repositories: a default branch that exists is set", async () => {
+    const t = T();
+    const repo = name("branches");
+    const { id } = await t.fixtures.emptyRepo(repo);
+    const commit = await pushFirstCommit(t, id, "refs/heads/main", "/README.md", "seed\n");
+    const created = await ok(t, "POST", `${t.project}/_apis/git/repositories/${id}/refs`, {
+      version: V.refs,
+      body: [{ name: "refs/heads/trunk", oldObjectId: ZERO_OBJECT_ID, newObjectId: commit }],
+    });
+    expect(created.body.value[0].success, "the branch trunk is made").toBe(true);
+
+    const policy = policyFor(t, { repos: { [repo]: { defaultBranch: "trunk" } } });
+    const dry = await reconcile(t, policy, "dry-run", "repos");
+    expect(dry.code, dry.all).toBe(0);
+    expect(dry.stdout).toContain(`update repo ${repo} defaultBranch:`);
     const applied = await reconcile(t, policy, "apply", "repos");
     expect(applied.code, applied.all).toBe(0);
     const live = await ok(t, "GET", `${t.project}/_apis/git/repositories/${id}`, { version: V.repositories });
@@ -464,9 +521,15 @@ export function defineScenarios(getTarget: () => Target): void {
     expect(made.description).toBe("created by the warden");
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "service-connections", { env }), "service-connections");
 
+    // The service keeps the description on each project reference, so the change is made there.
     await ok(t, "PUT", `_apis/serviceendpoint/endpoints/${made.id}`, {
       version: V.serviceEndpoints,
-      body: { ...made, description: "changed out of band", authorization: { scheme: "UsernamePassword", parameters: { username: "bot", password: secret } } },
+      body: {
+        ...made,
+        description: "changed out of band",
+        authorization: { scheme: "UsernamePassword", parameters: { username: "bot", password: secret } },
+        serviceEndpointProjectReferences: (made.serviceEndpointProjectReferences as Rec[]).map((r) => ({ ...r, description: "changed out of band" })),
+      },
     });
     const drift = await reconcile(t, policy, "dry-run", "service-connections", { env });
     expect(drift.stdout).toContain('description: "changed out of band" -> "created by the warden"');
@@ -511,11 +574,14 @@ export function defineScenarios(getTarget: () => Target): void {
     expect(applied.code, applied.all).toBe(0);
     expect(applied.all).not.toContain(secret);
     const made = named(await groupList(t), group)!;
+    expect(made.description).toBe("created by the warden");
     expect(made.variables.LOG_LEVEL.value).toBe("info");
     expect(made.variables.API_KEY.isSecret).toBe(true);
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "variable-groups", { env }), "variable-groups");
 
     // Behind the warden's back: a changed description and value, written with the secret sent back as null.
+    // The service keeps the description on the project reference. The list returns the references as null,
+    // so the reference is built here.
     await ok(t, "PUT", `_apis/distributedtask/variablegroups/${made.id}`, {
       version: V.variableGroups,
       body: {
@@ -523,7 +589,7 @@ export function defineScenarios(getTarget: () => Target): void {
         description: "changed out of band",
         type: "Vsts",
         variables: { LOG_LEVEL: { value: "debug" }, API_KEY: { value: null, isSecret: true } },
-        variableGroupProjectReferences: made.variableGroupProjectReferences ?? [ref],
+        variableGroupProjectReferences: [{ ...ref, description: "changed out of band" }],
       },
     });
     const drift = await reconcile(t, policy, "dry-run", "variable-groups", { env });
@@ -721,6 +787,22 @@ export function defineScenarios(getTarget: () => Target): void {
 async function createRepo(t: Target, repo: string): Promise<string> {
   return (await ok(t, "POST", `${t.project}/_apis/git/repositories`, { version: V.repositories, body: { name: repo } })).body.id as string;
 }
+
+const ZERO_OBJECT_ID = "0000000000000000000000000000000000000000";
+
+/** Push the first commit of an empty repository, one file on `branch`, and return the commit's id. */
+async function pushFirstCommit(t: Target, repoId: string, branch: string, path: string, content: string): Promise<string> {
+  const r = await ok(t, "POST", `${t.project}/_apis/git/repositories/${repoId}/pushes`, {
+    version: V.pushes,
+    body: {
+      refUpdates: [{ name: branch, oldObjectId: ZERO_OBJECT_ID }],
+      commits: [{ comment: "seed", changes: [{ changeType: "add", item: { path }, newContent: { content, contentType: "rawtext" } }] }],
+    },
+  });
+  return (r.body.refUpdates?.[0]?.newObjectId ?? r.body.commits?.[0]?.commitId) as string;
+}
+
+const PIPELINE_YAML = "trigger: none\npool:\n  vmImage: ubuntu-latest\nsteps:\n  - script: echo ok\n";
 async function createPool(t: Target, name: string): Promise<{ id: number }> {
   const r = await ok(t, "POST", "_apis/distributedtask/pools", { version: V.agentPools, body: { name, autoProvision: false, autoUpdate: false } });
   return { id: r.body.id as number };
@@ -738,18 +820,7 @@ export function liveFixtures(getTarget: () => Target): Fixtures {
     async repoWithPipeline(repo, pipeline) {
       const t = getTarget();
       const repoId = await createRepo(t, repo);
-      await ok(t, "POST", `${t.project}/_apis/git/repositories/${repoId}/pushes`, {
-        version: "7.1",
-        body: {
-          refUpdates: [{ name: "refs/heads/main", oldObjectId: "0000000000000000000000000000000000000000" }],
-          commits: [
-            {
-              comment: "seed",
-              changes: [{ changeType: "add", item: { path: "/azure-pipelines.yml" }, newContent: { content: "trigger: none\npool:\n  vmImage: ubuntu-latest\nsteps:\n  - script: echo ok\n", contentType: "rawtext" } }],
-            },
-          ],
-        },
-      });
+      await pushFirstCommit(t, repoId, "refs/heads/main", "/azure-pipelines.yml", PIPELINE_YAML);
       const made = await ok(t, "POST", `${t.project}/_apis/pipelines`, {
         version: "7.1",
         body: { name: pipeline, folder: "\\", configuration: { type: "yaml", path: "/azure-pipelines.yml", repository: { id: repoId, type: "azureReposGit" } } },
@@ -760,7 +831,7 @@ export function liveFixtures(getTarget: () => Target): Fixtures {
   };
 }
 
-/** The fixtures of the mock: it has no push or pipeline-create route, so the pipeline is seeded. */
+/** The fixtures of the mock: it has no pipeline-create route, so the pipeline is seeded. */
 export function mockFixtures(getTarget: () => Target, seedPipeline: (project: string, name: string) => Promise<void>): Fixtures {
   return {
     async emptyRepo(name) {
@@ -769,6 +840,7 @@ export function mockFixtures(getTarget: () => Target, seedPipeline: (project: st
     async repoWithPipeline(repo, pipeline) {
       const t = getTarget();
       const repoId = await createRepo(t, repo);
+      await pushFirstCommit(t, repoId, "refs/heads/main", "/azure-pipelines.yml", PIPELINE_YAML);
       await seedPipeline(t.project, pipeline);
       const def = (await pipelineList(t)).find((d) => d.name === pipeline)!;
       return { repoId, pipelineId: def.id as number };
@@ -778,19 +850,22 @@ export function mockFixtures(getTarget: () => Target, seedPipeline: (project: st
 }
 
 /**
- * What only the real service can say: a bad token. The service answers a
- * request it cannot authenticate with a 203 and its sign-in page unless the
- * request asks for a 401, and the CLI turns either into an authentication
- * failure (exit 3) that names the organization. The mock answers 401, so these
- * run in the live suite only.
+ * What only the real service can say: a bad token. Unless the request asks
+ * for a 401, the service sends a request it cannot authenticate to sign in:
+ * a redirect (302) whose Location is its `_signin` page, or a 203 carrying
+ * the sign-in page. The CLI turns any of these into an authentication failure
+ * (exit 3) that names the organization. The mock answers 401, so these run
+ * in the live suite only.
  */
 export function defineSignInScenarios(getTarget: () => Target): void {
-  it("answers a bad token with a 203 sign-in page, and the CLI exits 3 naming the organization", async () => {
+  it("sends a bad token to sign in (a redirect to the sign-in page or a 203 page), and the CLI exits 3 naming the organization", async () => {
     const t = getTarget();
     const bad = `Basic ${Buffer.from(":not-a-valid-token").toString("base64")}`;
     const raw = await rest(t, "GET", "_apis/projects", { version: V.projects, authorization: bad, suppressRedirect: false });
-    expect(raw.status, "a request the service cannot authenticate, without the redirect suppressed").toBe(203);
-    expect(raw.text).toMatch(/sign in/i);
+    const location = raw.headers.get("location") ?? "";
+    const redirected = raw.status >= 300 && raw.status < 400 && /\/_signin/i.test(location);
+    const page = raw.status === 203 && /sign in/i.test(raw.text);
+    expect(redirected || page, `a request the service cannot authenticate, without the redirect suppressed, answered ${raw.status} ${location}`).toBe(true);
     const suppressed = await rest(t, "GET", "_apis/projects", { version: V.projects, authorization: bad, suppressRedirect: true });
     expect(suppressed.status, "the same request asking for a 401").toBe(401);
 

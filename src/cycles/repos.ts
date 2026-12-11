@@ -8,6 +8,10 @@
  * The policy writes a disabled repository as `archived: true`. `defaultBranch`
  * is given as `main` and sent as `refs/heads/main`. The cycle never deletes:
  * a live repository the policy does not name is in no change.
+ *
+ * The service sets a default branch only to a branch the repository has: on
+ * a repository with no commits, a created one included, the PATCH is a 404
+ * (TF401020) naming the ref, and the change fails until the branch is pushed.
  */
 
 import type { ChangeSetEntry } from "@intentius/chant/reconcile";

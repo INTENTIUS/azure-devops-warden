@@ -193,11 +193,29 @@ describe("service-connections apply", () => {
     expect(body).toMatchObject({ id: A, name: "deploy" });
   });
 
+  it("a description change is sent on every project reference, where the service keeps it", async () => {
+    const live = [endpoint({ serviceEndpointProjectReferences: [{ ...ref("p-platform", "Platform"), description: "Deploys" }, { ...ref("p-data", "Data"), description: "Deploys" }] })];
+    const writes = await run({ deploy: { description: "Ships", sharedWith: ["Data", "Ops"] } }, live);
+    expect(writes.map((w) => w.method)).toEqual(["PUT", "PATCH"]);
+    const put = writes[0]!.body as { description: string; serviceEndpointProjectReferences: Array<{ description?: string; projectReference: { id: string } }> };
+    expect(put.description).toBe("Ships");
+    expect(put.serviceEndpointProjectReferences.map((r) => [r.projectReference.id, r.description])).toEqual([
+      ["p-platform", "Ships"],
+      ["p-data", "Ships"],
+    ]);
+    expect(writes[1]!.body).toEqual([{ name: "deploy", description: "Ships", projectReference: { id: "p-ops", name: "Ops" } }]);
+  });
+
+  it("an update of another field sends the live description on each reference", async () => {
+    const writes = await run({ deploy: { url: "https://management.usgovcloudapi.net/" } }, [endpoint()]);
+    expect(writes[0]!.body).toMatchObject({ serviceEndpointProjectReferences: [{ name: "deploy", description: "Deploys", projectReference: { id: "p-platform" } }] });
+  });
+
   it("shares with PATCH and unshares with DELETE projectIds, and neither sends deep", async () => {
     const live = [endpoint({ serviceEndpointProjectReferences: [ref("p-platform", "Platform"), ref("p-data", "Data")] })];
     const writes = await run({ deploy: { sharedWith: ["Ops"] } }, live);
     expect(writes.map((w) => w.method)).toEqual(["PATCH", "DELETE"]);
-    expect(writes[0]).toMatchObject({ path: `_apis/serviceendpoint/endpoints/${A}`, body: [{ name: "deploy", projectReference: { id: "p-ops", name: "Ops" } }] });
+    expect(writes[0]).toMatchObject({ path: `_apis/serviceendpoint/endpoints/${A}`, body: [{ name: "deploy", description: "Deploys", projectReference: { id: "p-ops", name: "Ops" } }] });
     expect(writes[1]).toMatchObject({ path: `_apis/serviceendpoint/endpoints/${A}`, query: { projectIds: "p-data" } });
     expect(writes[1]!.query).not.toHaveProperty("deep");
   });

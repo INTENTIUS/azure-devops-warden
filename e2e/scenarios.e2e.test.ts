@@ -20,6 +20,9 @@ let target: Target;
 beforeAll(async () => {
   if (!existsSync(CLI)) throw new Error(`${CLI} is missing; run \`npm run build\` (just e2e does) before the hermetic suite`);
   mock = await startMock();
+  // As in the organization the live suite first ran against: an organization-level setting holds
+  // statusBadgesArePrivate, so the pipeline settings scenario has to find another setting.
+  await mock.control.change({ area: "buildGeneralSettings", org: "acme", project: "Platform", enforce: ["statusBadgesArePrivate"] });
   target = {
     kind: "mock",
     org: "acme",

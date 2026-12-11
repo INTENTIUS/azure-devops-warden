@@ -14,29 +14,37 @@
  * the PUT leaves out is removed, which is what makes the update whole-group.
  *
  * A group with a `type` other than `Vsts` stands for a Key Vault link.
+ *
+ * As the service does, the description lives on each project reference
+ * (`variableGroupProjectReferences[].description`). A project-scoped read
+ * reports the description of that project's reference, null when the
+ * reference has none. The top-level `description` of a POST or PUT is
+ * ignored. The list returns `variableGroupProjectReferences` as null; a read
+ * by id carries them.
  */
 
 import { badRequest, list, noContent, notFound, ok } from "../http.mjs";
 import { findProject } from "./projects.mjs";
 
-function view(org, g) {
+/** The group as a read in `projectId` returns it; `listed` leaves out the references, as the list does. */
+function view(org, g, projectId = g.projectIds[0], listed = false) {
   const variables = {};
   for (const [k, v] of Object.entries(g.variables)) {
     variables[k] = v.isSecret ? { value: null, isSecret: true, ...(v.isReadOnly ? { isReadOnly: true } : {}) } : { value: v.value, ...(v.isReadOnly ? { isReadOnly: true } : {}) };
   }
   const refs = g.projectIds.map((pid) => {
     const p = org.projects.get(pid);
-    return { name: g.name, description: g.description, projectReference: { id: p.id, name: p.name } };
+    return { name: g.name, description: g.descriptions[pid] ?? null, projectReference: { id: p.id, name: p.name } };
   });
   return {
     id: g.id,
     type: g.type,
     name: g.name,
-    description: g.description,
+    description: g.descriptions[projectId] ?? null,
     isShared: g.projectIds.length > 1,
     providerData: g.providerData,
     variables,
-    variableGroupProjectReferences: refs,
+    variableGroupProjectReferences: listed ? null : refs,
     createdOn: "2024-01-01T00:00:00Z",
     modifiedOn: "2024-01-01T00:00:00Z",
   };
@@ -57,14 +65,17 @@ function variablesOf(raw) {
   return out;
 }
 
+/** The projects the references name, and the description each reference carries (null when it has none). */
 function projectsOf(org, refs, fallback) {
   const ids = [];
+  const descriptions = {};
   for (const r of refs ?? []) {
     const p = findProject(org, r.projectReference?.id ?? r.projectReference?.name);
     if (!p) return { error: `The project ${r.projectReference?.name ?? r.projectReference?.id} does not exist.` };
     if (!ids.includes(p.id)) ids.push(p.id);
+    descriptions[p.id] = typeof r.description === "string" ? r.description : null;
   }
-  return { ids: ids.length > 0 ? ids : fallback };
+  return ids.length > 0 ? { ids, descriptions } : { ids: fallback, descriptions: undefined };
 }
 
 export default {
@@ -88,7 +99,7 @@ export default {
         org.variableGroups.set(id, {
           id,
           name,
-          description: g.description ?? "",
+          descriptions: Object.fromEntries(projectIds.map((pid) => [pid, g.description ?? null])),
           type: g.type ?? "Vsts",
           providerData: g.providerData ?? null,
           variables: variablesOf(g.variables),
@@ -102,6 +113,7 @@ export default {
   /**
    * Out-of-band change:
    *   `{ area: "variableGroups", org, project, group, set: { description?, name? }, variables?: { a: { value, isSecret? } }, removeVariables?: ["a"] }`
+   *     (`description` is set on the reference of `project`)
    *   `{ area: "variableGroups", org, project, group, delete: true }`
    *   `{ area: "variableGroups", org, project, create: { name, ...seed shape } }`
    *   `{ area: "variableGroups", org, project, group, read: true }` answers with the stored secrets and `secretWrites`
@@ -124,10 +136,11 @@ export default {
       return { status: 204 };
     }
     const set = body.set ?? {};
-    for (const k of ["name", "description", "type"]) if (k in set) g[k] = set[k];
+    for (const k of ["name", "type"]) if (k in set) g[k] = set[k];
+    if ("description" in set) g.descriptions[project.id] = set.description;
     Object.assign(g.variables, variablesOf(body.variables));
     for (const k of body.removeVariables ?? []) delete g.variables[k];
-    return { status: 200, body: view(org, g) };
+    return { status: 200, body: view(org, g, project.id) };
   },
 
   routes: [
@@ -141,7 +154,7 @@ export default {
         if (res) return res;
         const name = ctx.query.get("groupName");
         const groups = [...ctx.org.variableGroups.values()].filter((g) => g.projectIds.includes(p.id) && (name === null || g.name.toLowerCase() === name.toLowerCase()));
-        return list(ctx, groups.map((g) => view(ctx.org, g)));
+        return list(ctx, groups.map((g) => view(ctx.org, g, p.id, true)));
       },
     },
     {
@@ -152,7 +165,7 @@ export default {
         const { p, res } = projectOr404(ctx);
         if (res) return res;
         const g = find(ctx.org, ctx.params.groupId);
-        return g && g.projectIds.includes(p.id) ? ok(view(ctx.org, g)) : notFound(`Variable group ${ctx.params.groupId} not found.`);
+        return g && g.projectIds.includes(p.id) ? ok(view(ctx.org, g, p.id)) : notFound(`Variable group ${ctx.params.groupId} not found.`);
       },
     },
     {
@@ -163,12 +176,12 @@ export default {
         const b = ctx.body ?? {};
         if (typeof b.name !== "string" || b.name === "") return badRequest("A variable group name is required.");
         if (!b.variables || Object.keys(b.variables).length === 0) return badRequest("A variable group needs at least one variable.");
-        const { ids, error } = projectsOf(ctx.org, b.variableGroupProjectReferences, []);
+        const { ids, descriptions, error } = projectsOf(ctx.org, b.variableGroupProjectReferences, []);
         if (error) return badRequest(error);
         if (ids.length === 0) return badRequest("variableGroupProjectReferences must name a project.");
         for (const pid of ids) if (named(ctx.org, ctx.org.projects.get(pid), b.name)) return { status: 409, body: { message: `A variable group named ${b.name} already exists.` } };
         const id = ++ctx.org.variableGroupSeq;
-        const g = { id, name: b.name, description: b.description ?? "", type: b.type ?? "Vsts", providerData: b.providerData ?? null, variables: variablesOf(b.variables), projectIds: ids, secretWrites: 0 };
+        const g = { id, name: b.name, descriptions, type: b.type ?? "Vsts", providerData: b.providerData ?? null, variables: variablesOf(b.variables), projectIds: ids, secretWrites: 0 };
         g.secretWrites = Object.values(g.variables).filter((v) => v.isSecret).length;
         ctx.org.variableGroups.set(id, g);
         return ok(view(ctx.org, g));
@@ -184,7 +197,7 @@ export default {
         const b = ctx.body ?? {};
         if (typeof b.name !== "string" || b.name === "") return badRequest("A variable group name is required.");
         if (!b.variables || Object.keys(b.variables).length === 0) return badRequest("A variable group needs at least one variable.");
-        const { ids, error } = projectsOf(ctx.org, b.variableGroupProjectReferences, g.projectIds);
+        const { ids, descriptions, error } = projectsOf(ctx.org, b.variableGroupProjectReferences, g.projectIds);
         if (error) return badRequest(error);
         const variables = {};
         for (const [k, v] of Object.entries(b.variables)) {
@@ -198,7 +211,7 @@ export default {
           }
         }
         g.name = b.name;
-        g.description = b.description ?? "";
+        if (descriptions) g.descriptions = descriptions;
         g.variables = variables;
         g.projectIds = ids;
         return ok(view(ctx.org, g));

@@ -73,6 +73,7 @@ describe("auth failures", () => {
     ["401", { status: 401, body: { message: `token ${TOKEN} rejected` } }],
     ["403", { status: 403, body: { message: "TF400813: not authorized" } }],
     ["203 with a sign-in page", { status: 203, headers: { "content-type": "text/html; charset=utf-8" }, body: "<!DOCTYPE html><html><title>Sign in</title></html>" }],
+    ["302 to the sign-in page", { status: 302, headers: { location: "https://spsprodcus5.vssps.visualstudio.com/_signin?realm=dev.azure.com&reply_to=https%3A%2F%2Fdev.azure.com%2Facme" } }],
   ] as const) {
     it(`${label} is one error naming the organization, exit 3, without the token`, async () => {
       const { c, calls } = client(() => reply as FakeReply);
@@ -95,6 +96,25 @@ describe("auth failures", () => {
     const second = await c.get("repositories", "P/_apis/git/repositories", budget).catch((e: unknown) => e);
     expect(second).toBe(first);
     expect(calls).toHaveLength(1);
+  });
+
+  it("a redirect to the sign-in page says so, and the client sends nothing more", async () => {
+    const { c, calls } = client(() => ({ status: 302, headers: { location: "https://app.vssps.visualstudio.com/_signin?realm=dev.azure.com" } }));
+    const budget = createRequestBudget(10);
+    const first = await c.get("projects", "_apis/projects", budget).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(AzureDevOpsAuthError);
+    expect((first as AzureDevOpsAuthError).status).toBe(302);
+    expect((first as Error).message).toContain("a redirect to its sign-in page (HTTP 302)");
+    const second = await c.get("repositories", "P/_apis/git/repositories", budget).catch((e: unknown) => e);
+    expect(second).toBe(first);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a redirect anywhere else is an ordinary API error", async () => {
+    const { c } = client(() => ({ status: 302, headers: { location: "https://dev.azure.com/acme/_apis/projects/moved" } }));
+    const err = await c.get("projects", "_apis/projects", createRequestBudget(5)).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(AzureDevOpsAuthError);
+    expect((err as Error).message).toContain("returned 302");
   });
 
   it("a 203 with JSON is an ordinary answer", async () => {
