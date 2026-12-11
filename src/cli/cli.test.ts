@@ -62,3 +62,20 @@ describe("COMMAND_REGISTRY", () => {
     for (const [key, cmd] of Object.entries(COMMAND_REGISTRY)) expect(cmd.name).toBe(key);
   });
 });
+
+describe("a command's own help", () => {
+  it("<command> --help prints the command's help when it has one", async () => {
+    const io = capture();
+    const withHelp: Command = { ...fake, help: "Usage: ping\n" };
+    expect(await runCli(["ping", "--help"], { version: "1", commands: { ping: withHelp }, ...io })).toBe(0);
+    expect(io.out.join("")).toBe("Usage: ping\n");
+  });
+
+  it("passes the environment and the working directory to the command", async () => {
+    const io = capture();
+    let seen: unknown;
+    const spy: Command = { name: "spy", summary: "", run: async (_argv, cio) => ((seen = [cio.env.X, cio.cwd]), 0) };
+    await runCli(["spy"], { version: "1", commands: { spy }, ...io, env: { X: "y" }, cwd: "/w" });
+    expect(seen).toEqual(["y", "/w"]);
+  });
+});

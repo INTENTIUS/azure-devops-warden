@@ -8,9 +8,11 @@
 export * from "./auth/index.js";
 
 export { COMMAND_REGISTRY } from "./cli/registry.js";
-export type { Command } from "./cli/registry.js";
+export type { Command, CommandIO, Output } from "./cli/registry.js";
 export { runCli, usage, BIN_NAME } from "./cli/run.js";
-export type { CliOptions, Output } from "./cli/run.js";
+export type { CliOptions } from "./cli/run.js";
+export { reconcileCommand, parseReconcileArgs, selectCycles, RECONCILE_HELP, ReconcileArgError } from "./cli/reconcile.js";
+export type { ReconcileArgs, ReconcileDeps } from "./cli/reconcile.js";
 
 export { OWNED_TYPES } from "./config/types.js";
 export type {
@@ -42,3 +44,13 @@ export { resolveScopes, parseScopeId, orgScopeId, projectScopeId } from "./confi
 export type { Scope, OrgScope, ProjectScope } from "./config/scopes.js";
 export { originAt, formatOrigin, formatOrigins, policyPath } from "./reconcile/origin.js";
 export type { FieldOrigin, PolicyProvenance, SourceLocation } from "./reconcile/origin.js";
+
+// The reconcile runner and the contract a cycle meets.
+export { runReconcile } from "./reconcile/runner.js";
+export type { RunReconcileOptions, WardenCycleResult, WardenReconcileResult } from "./reconcile/runner.js";
+export { defineCycle } from "./reconcile/cycle.js";
+export type { AzureDevOpsCycle, AnyCycle, CycleContext, CycleDiff, DiffContext, ReadByPost, ScopeKind, ScopeOf } from "./reconcile/cycle.js";
+export { entryLines, formatPlanLine } from "./reconcile/plan.js";
+export type { PlanLine } from "./reconcile/plan.js";
+export { readOnlyClient, ReadOnlyViolationError } from "./reconcile/read-only.js";
+export { CYCLE_REGISTRY } from "./cycles/registry.js";

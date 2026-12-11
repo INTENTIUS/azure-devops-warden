@@ -5,12 +5,33 @@
  * `command.name`, so lookup and the help listing agree.
  */
 
+import type { Env } from "../auth/options.js";
+import { reconcileCommand } from "./reconcile.js";
+
+export interface Output {
+  write(text: string): unknown;
+}
+
+/** Where a command writes, and the environment and directory it reads. */
+export interface CommandIO {
+  stdout: Output;
+  stderr: Output;
+  env: Env;
+  cwd: string;
+}
+
 export interface Command {
   name: string;
   /** One line shown in `--help`. */
   summary: string;
+  /** The text `<command> --help` prints. */
+  help?: string;
   /** Runs the command with the arguments after its name; resolves to the exit code. */
-  run(argv: string[]): Promise<number>;
+  run(argv: string[], io: CommandIO): Promise<number>;
 }
 
-export const COMMAND_REGISTRY: Record<string, Command> = {};
+const reconcile = reconcileCommand();
+
+export const COMMAND_REGISTRY: Record<string, Command> = {
+  [reconcile.name]: reconcile,
+};

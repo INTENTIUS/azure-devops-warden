@@ -8,7 +8,7 @@ There are two suites here. The hermetic one runs against a mock of Azure DevOps 
 just e2e        # builds, then runs e2e/*.e2e.test.ts against the mock
 ```
 
-Each test file starts the mock on a free port with `startMock()` from `mock-azure-devops/server.mjs` and closes it afterwards. Nothing leaves localhost. `mock.e2e.test.ts` drives the client against the mock; `warden.e2e.test.ts` drives the built CLI (`dist/cli.js`) with `AZURE_DEVOPS_WARDEN_API_URL` pointing at the mock, which the client accepts only for a localhost URL.
+Each test file starts the mock on a free port with `startMock()` from `mock-azure-devops/server.mjs` and closes it afterwards. Nothing leaves localhost. `mock.e2e.test.ts` drives the client against the mock. `warden.e2e.test.ts` drives `reconcile` with `AZURE_DEVOPS_WARDEN_API_URL` pointing at the mock, which the client accepts only for a localhost URL: through the built CLI (`dist/cli.js`) for the registered cycles, and in-process with the test-only cycle in `test-cycle.ts` for runs that need a cycle to send requests. `published-types.e2e.test.ts` typechecks a policy against the built declarations in `dist/types`.
 
 To poke at the mock by hand, run it on its own: `node e2e/mock-azure-devops/server.mjs` listens on port 8189 (or `PORT`) and prints the bearer token and PAT it accepts.
 

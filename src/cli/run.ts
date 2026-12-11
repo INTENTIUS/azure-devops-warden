@@ -1,16 +1,19 @@
-import type { Command } from "./registry.js";
+import type { Env } from "../auth/options.js";
+import type { Command, Output } from "./registry.js";
+
+export type { Output } from "./registry.js";
 
 export const BIN_NAME = "azure-devops-warden";
-
-export interface Output {
-  write(text: string): unknown;
-}
 
 export interface CliOptions {
   version: string;
   commands: Record<string, Command>;
   stdout: Output;
   stderr: Output;
+  /** The environment commands read. Default `process.env`. */
+  env?: Env;
+  /** The directory commands resolve paths against. Default `process.cwd()`. */
+  cwd?: string;
 }
 
 /** The text `--help` prints. */
@@ -31,18 +34,18 @@ export function usage(commands: Record<string, Command>): string {
 /** Dispatch argv to a command and return the exit code. Writes only to the given streams. */
 export async function runCli(argv: string[], opts: CliOptions): Promise<number> {
   const sub = argv[0];
+  const known = sub !== undefined && Object.hasOwn(opts.commands, sub) ? opts.commands[sub] : undefined;
   if (sub === undefined || argv.includes("--help") || argv.includes("-h")) {
-    opts.stdout.write(usage(opts.commands));
+    opts.stdout.write(known?.help ?? usage(opts.commands));
     return 0;
   }
   if (sub === "--version" || sub === "-v") {
     opts.stdout.write(`${opts.version}\n`);
     return 0;
   }
-  const command = Object.hasOwn(opts.commands, sub) ? opts.commands[sub] : undefined;
-  if (!command) {
+  if (!known) {
     opts.stderr.write(`${BIN_NAME}: error: unknown command: ${sub}. Run ${BIN_NAME} --help for the commands.\n`);
     return 2;
   }
-  return command.run(argv.slice(1));
+  return known.run(argv.slice(1), { stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? process.env, cwd: opts.cwd ?? process.cwd() });
 }

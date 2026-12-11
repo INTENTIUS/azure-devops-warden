@@ -22,6 +22,8 @@ nav:
   - Home: README.md
   - Setup: SETUP.md
   - Policy: POLICY.md
+  - CLI: CLI.md
+  - Cycles: CYCLES.md
 
 markdown_extensions:
   - admonition

@@ -85,8 +85,10 @@ describe("the published bundle", () => {
     expect(text).not.toMatch(/(?:from\s*|import\(\s*)["']@intentius\/chant[/"']/);
   });
 
-  it("loads and exports the policy loader and the client", async () => {
+  it("loads and exports the policy loader, the client, the runner and the cycle contract", async () => {
     const mod = (await import(BUNDLE)) as Record<string, unknown>;
-    for (const name of ["loadGovernancePolicy", "resolveScopes", "createClient", "parseConnectionFlags"]) expect(typeof mod[name]).toBe("function");
+    for (const name of ["loadGovernancePolicy", "resolveScopes", "createClient", "parseConnectionFlags", "runReconcile", "defineCycle", "reconcileCommand"]) {
+      expect(typeof mod[name]).toBe("function");
+    }
   });
 });
