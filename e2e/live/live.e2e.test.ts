@@ -48,6 +48,7 @@ function buildTarget(): Target {
     project: PROJECT!,
     prefix: `adw-${randomBytes(3).toString("hex")}`,
     baseUrl: "https://dev.azure.com",
+    settleMs: 3000,
     authorization: AUTH === "pat" ? `Basic ${Buffer.from(`:${TOKEN}`).toString("base64")}` : `Bearer ${TOKEN}`,
     cli: CLI,
     cliEnv: { AZDO_TOKEN: TOKEN! },

@@ -113,6 +113,12 @@ export interface Target {
   baseUrl: string;
   /** The Authorization header value. */
   authorization: string;
+  /**
+   * How long to wait after a write before the next read, in milliseconds. The
+   * real service can answer a read with the old values for a second or two
+   * after a write; the mock has no such lag.
+   */
+  settleMs?: number;
   /** The built CLI, `dist/cli.js`. */
   cli: string;
   /** Environment for the CLI: `AZDO_TOKEN` and, for the mock, the API url. */
@@ -120,6 +126,11 @@ export interface Target {
   /** Connection flags for the CLI after `--org` and `--token-env`, such as `--auth bearer`. */
   cliArgs: string[];
   fixtures: Fixtures;
+}
+
+/** Waits out the read lag that follows a write on the real service. */
+async function settle(t: Target): Promise<void> {
+  if (t.settleMs !== undefined && t.settleMs > 0) await new Promise((r) => setTimeout(r, t.settleMs));
 }
 
 export async function rest(t: Target, method: string, path: string, o: RestOptions = {}): Promise<RestResult> {
@@ -131,6 +142,7 @@ export async function rest(t: Target, method: string, path: string, o: RestOptio
   if (o.suppressRedirect !== false) headers["X-TFS-FedAuthRedirect"] = "Suppress";
   const res = await fetch(url, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body), redirect: "manual" });
   const text = await res.text();
+  if (method !== "GET") await settle(t);
   let body: unknown;
   try {
     body = text === "" ? undefined : JSON.parse(text);
@@ -198,6 +210,8 @@ export async function reconcile(
   } catch (err) {
     const e = err as { code?: number; stdout?: string; stderr?: string };
     return { code: e.code ?? 1, stdout: e.stdout ?? "", stderr: e.stderr ?? "", all: (e.stdout ?? "") + (e.stderr ?? "") };
+  } finally {
+    if (mode === "apply") await settle(t);
   }
 }
 

@@ -85,7 +85,8 @@ describe("pipeline-settings cycle", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0].body).toEqual({ enforceJobAuthScope: true, enforceJobAuthScopeForReleases: true, statusBadgesArePrivate: true, buildsEnabledForForks: false });
     expect(writes[0].body).not.toHaveProperty("publishPipelineMetadata");
-    expect(r.client.calls.filter((c) => c.method === "GET")).toHaveLength(2);
+    // The PATCH answers with the settings, so the result is checked against that answer and not read again.
+    expect(r.client.calls.filter((c) => c.method === "GET")).toHaveLength(1);
   });
 
   it("never compares or sends a field the policy leaves out, whatever its live value", async () => {

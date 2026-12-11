@@ -114,6 +114,7 @@ Each is an assertion in the suite. The first run against a real organization set
 - The service answers all five `resourceType` values of pipeline permissions.
 - A default branch must exist. On an empty repository the service refuses it with a 404 naming the ref (`TF401020`), and the CLI exits 3. On a branch that exists it is set.
 - An organization-level setting can hold a project's pipeline setting, so the pipeline settings scenario uses one the project lets change.
+- A read can return the old values for a second or two after a write. The live suite waits three seconds after each write, and the warden checks a pipeline settings write against the settings the write answers with.
 - The environment delete route removes the environment.
 - A bad token is sent to sign in: a redirect (302) to the `_signin` page, or a 203 with the sign-in page. With redirects suppressed it gets a 401. The CLI exits 3 naming the organization.
 
