@@ -4,6 +4,9 @@
  * Grows as the client, policy types, reconcile runner and cycles are built.
  */
 
+// The Azure DevOps client and its connection flags.
+export * from "./auth/index.js";
+
 export { COMMAND_REGISTRY } from "./cli/registry.js";
 export type { Command } from "./cli/registry.js";
 export { runCli, usage, BIN_NAME } from "./cli/run.js";

@@ -8,5 +8,6 @@ mkdir -p docs
 
 cp README.md docs/
 cp SETUP.md docs/
+cp POLICY.md docs/
 
 echo ">> staged docs/ for mkdocs"

@@ -21,6 +21,7 @@ theme:
 nav:
   - Home: README.md
   - Setup: SETUP.md
+  - Policy: POLICY.md
 
 markdown_extensions:
   - admonition
