@@ -18,6 +18,7 @@ The rules below are what every cycle follows.
 | `variable-groups` | project | `secret-material` | `variableGroups` | GA | `variable-group`, `variable` | `azuredevops_variable_group` |
 | `agent-pools` | org | `org-unit` | `agentPools` | GA | none | `azuredevops_agent_pool` |
 | `agent-queues` | project | `org-unit` | `agentQueues`, `agentPools` | GA | `agent-queue` | `azuredevops_agent_queue` |
+| `pipeline-permissions` | project | `identity-assignment` | `pipelinePermissions`, `buildDefinitions`, `serviceEndpoints`, `environments`, `variableGroups`, `agentQueues`, `repositories` | preview (`7.1-preview.1`) | none | `azuredevops_pipeline_authorization` |
 
 The columns:
 
@@ -322,3 +323,59 @@ Deletes. An environment the policy does not name is deleted only when `owned` li
 Other cycles that address an environment by name use `environmentId` in `src/cycles/_environments.ts`, which reads the list once per client and project and again on a miss.
 
 Terraform: `azuredevops_environment` covers `name` and `description`. The approval and business hours checks are `azuredevops_check_approval` (approvers, `minimum_required_approvers`, `instructions`, `requester_can_approve`, `timeout`) and `azuredevops_check_business_hours` (the days, the two times, the time zone and `timeout`). Branch control, exclusive lock and required template are `azuredevops_check_branch_control`, `azuredevops_check_exclusive_lock` and `azuredevops_check_required_template`; here they are declared under `tasks`. The warden does not write `requester_can_approve`.
+
+## pipeline-permissions
+
+Scope: project. Fields: `pipelines` on a service connection, an environment, a variable group, an agent queue (under `agentQueues`) and a repository (under `repos`). Verb: `identity-assignment`. API: `GET` and `PATCH {project}/_apis/pipelines/pipelinepermissions/{resourceType}/{resourceId}`, which the 7.1 reference offers only as `7.1-preview.1`. This cycle therefore runs on a preview API, and the version is in the client's table in `src/auth/api-versions.ts`. The cycle runs after the cycles that create the resources it addresses.
+
+The permission is declared on the resource it protects:
+
+```yaml
+serviceConnections:
+  azure-prod:
+    pipelines: [deploy-api]   # only these pipelines
+environments:
+  prod:
+    pipelines: all            # open access
+```
+
+- `pipelines: all` authorizes every pipeline (`allPipelines.authorized` true).
+- `pipelines: [names]` sets `allPipelines.authorized` to false and authorizes exactly the named pipelines. A live pipeline the list leaves out is de-authorized in the same `PATCH`, and an empty list de-authorizes all of them. A resource that is open to all pipelines while the policy lists names gets a plan line for `allPipelines: true -> false` and the warning `open access is being closed`.
+- An absent `pipelines` field means the resource's permissions are not read or written.
+
+The plan keys an entry `<kind>/<name>` with `resourceType` `pipeline-permission`: `service-connection/azure-prod`, `environment/prod`, `variable-group/app-settings`, `agent-queue/build` and `repository/api`. Its fields are `allPipelines` and `pipelines` (the names of the pipelines authorized one by one). The cycle only updates a permission. It deletes nothing, so no `owned` name applies, and `owned: [pipeline-permission]` has no effect.
+
+Names and ids. A resource is found by name through the lookups its own cycle shares (`serviceConnectionId`, `environmentId`, `variableGroupId`, `agentQueueId`, and the client's `repositoryId`). A pipeline name is resolved to a definition id through `GET {project}/_apis/build/definitions` (area `buildDefinitions`), the read the policy cycles use, by name without regard to case or by `\folder\name` when two pipelines share a name. A name that matches nothing, or several pipelines, is an error naming it: the resource is left out of the plan, the other resources still reconcile, and the run exits 2. A resource that does not exist yet (a dry run before the cycle that creates it) is reported in a warning and picked up in the apply. Ids are never compared or printed.
+
+The `resourceType` values the cycle sends, and where each was confirmed:
+
+| `resourceType` | Resource | Resource id | Confirmed by |
+|---|---|---|---|
+| `endpoint` | service connection | the endpoint's id | Terraform provider documentation for `azuredevops_pipeline_authorization` (`type` accepts `endpoint`) and its source, which validates `type` against `endpoint`, `queue`, `variablegroup`, `environment` and `repository` |
+| `environment` | environment | the environment's number | the same documentation and source |
+| `variablegroup` | variable group | the group's number | the same documentation and source |
+| `queue` | agent queue | the queue's number (not the pool's) | the 7.1 reference, whose sample response has `"type": "queue"`, and the same Terraform documentation and source |
+| `repository` | Git repository | `{projectId}.{repositoryId}` | the same Terraform documentation and source, which builds the id as the project id, a dot and the repository id |
+
+The 7.1 reference types `resourceType` as a plain string and shows only `queue` in its samples, so the other four values rest on the Terraform provider. None of the five was checked against a live organization by this repository, and `just e2e-live` does not exercise this cycle. `securefile` is not in the table and is not accepted: neither the reference's samples nor the Terraform provider's accepted values name it, so a policy has no `pipelines` field on a secure file.
+
+Terraform: `azuredevops_pipeline_authorization` takes the resource's `type` and id, and a `pipeline_id` for one pipeline or none for all pipelines. Its documentation notes that "All Pipeline Authorization" wins over a per-pipeline authorization, which is why this cycle turns `allPipelines` off when the policy lists pipelines.
+
+## Not held
+
+Some of the strongest controls in Azure DevOps have no documented REST API, so no cycle reads or writes them, and a clean `reconcile` says nothing about them. `azure-devops-warden report` lists every row below, with the page to check it on (see [CLI.md](CLI.md)). The list lives in one table in `src/report/not-held.ts`, and a test checks that this page and the report carry every row.
+
+| Setting | Where to check it | Why the warden does not hold it |
+|---|---|---|
+| Third-party application access via OAuth | Organization settings > Policies > Application connection policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/change-application-access-policies) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
+| SSH authentication | Organization settings > Policies > Application connection policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/change-application-access-policies) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
+| Log audit events | Organization settings > Policies > Security policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing) | The switch that turns audit logging on sits on the organization Policies page, which has no documented REST API. |
+| Restrict personal access token creation | Organization settings > Policies > Security policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/manage-pats-with-policies-for-administrators) | The organization Policies page has no documented REST API, so the restriction can be neither read nor written. |
+| External guest access | Organization settings > Policies > User policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/add-external-user) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
+| Request access | Organization settings > Policies > User policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/disable-request-access-policy) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
+| Tenant personal access token policies (global PAT creation, full-scoped PATs, maximum lifespan, glob PATs) | Organization settings > Microsoft Entra > Tenant policies (set by a tenant administrator); [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/manage-pats-with-policies-for-administrators) | These policies belong to the Microsoft Entra tenant and have no documented REST API in Azure DevOps. |
+| Advanced Security enablement for the organization | Organization settings > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the organization level. |
+| Advanced Security enablement for a project | Project settings > Repos > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the project level. |
+| Advanced Security enablement for a repository | Project settings > Repos > Repositories > the repository > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the repository level. |
+| Copilot code review enablement | Organization settings > Repos > Repositories, then the project and repository settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/git/copilot-code-reviews) | The organization, project and repository switches for Copilot code review have no documented REST API. |
+| Artifacts public-registry protection (externally sourced versions from upstream sources) | Artifacts > the feed > Feed settings > Upstream sources; [documentation](https://learn.microsoft.com/en-us/azure/devops/artifacts/concepts/upstream-behavior) | The protection that blocks externally sourced versions of a package has no documented REST API. |

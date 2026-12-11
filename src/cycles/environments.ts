@@ -24,10 +24,10 @@
 import type { ChangeSetEntry } from "@intentius/chant/reconcile";
 import { AzureDevOpsApiError } from "../auth/errors.js";
 import { projectPath, type AzureDevOpsClient } from "../auth/client.js";
-import type { ApprovalCheckConfig, BusinessHoursCheckConfig, EnvironmentConfig, TaskCheckConfig } from "../config/types.js";
+import type { ApprovalCheckConfig, BusinessHoursCheckConfig, EnvironmentChecksConfig, EnvironmentConfig, TaskCheckConfig } from "../config/types.js";
 import { declaredFieldChanges, defineCycle, diffNamed, isNotFound, policyFieldPath } from "./_shared.js";
 import { environmentsPath, listEnvironments, noteEnvironments, environmentId, type ApiEnvironment } from "./_environments.js";
-import { identityNames, resolveIdentities, type Identity } from "./_identities.js";
+import { identityNames, resolveIdentities, writableIdentityNames, type Identity } from "./_identities.js";
 
 /** The check types the reference documents, by id. */
 export const APPROVAL_TYPE = { id: "8c6f20a7-a545-4486-9777-f762fafe0d4d", name: "Approval" } as const;
@@ -143,6 +143,9 @@ export const environmentsCycle = defineCycle({
     return out;
   },
 
+  /** Environments and their checks, the two types the diff writes entries for. */
+  declaredObjects: (desired) => Object.values(desired).reduce((n, e) => n + 1 + (e.checks?.length ?? 0), 0),
+
   async fetchLive({ client, scope, budget }, desired): Promise<Map<string, LiveEnvironment>> {
     let envs: ApiEnvironment[];
     try {
@@ -232,6 +235,8 @@ export const environmentsCycle = defineCycle({
     const index = (c as DesiredCheck).index;
     return index === undefined ? undefined : policyFieldPath(scope, "environments", c.env, "checks", "tasks", index, field);
   },
+
+  dump: (ctx) => dumpEnvironments(ctx.client, ctx.scope.project, ctx.budget),
 });
 
 const keyOf = (c: DesiredCheck): string => (c.kind === "task" ? `task:${String(c.displayName)}` : c.kind);
@@ -411,4 +416,115 @@ async function applyCheck(client: AzureDevOpsClient, project: string, entry: Cha
   const timeout = "timeout" in changed ? changed.timeout : before.timeout;
   if (timeout !== undefined) body.timeout = timeout;
   await client.send("PATCH", "checkConfigurations", `${base}/${before.id}`, body, budget);
+}
+
+// ---------------------------------------------------------------------------
+// Dump
+// ---------------------------------------------------------------------------
+
+const isString = (v: unknown): v is string => typeof v === "string";
+const isNumber = (v: unknown): v is number => typeof v === "number";
+
+/**
+ * Every environment of the project with its description and the checks the
+ * cycle manages, written so the next reconcile classifies each the same way:
+ * the first approval check, the first business hours check, and each other
+ * task check by its `displayName`. Approvers are written by a name that
+ * resolves back to them. A check that cannot be written so is left out and
+ * named in a note: a second approval or business hours check, task checks
+ * that share a name, a task check with no name or with a definition or inputs
+ * the policy cannot hold, an approver with no such name, and a check of
+ * another type.
+ */
+async function dumpEnvironments(client: AzureDevOpsClient, project: string, budget: Parameters<AzureDevOpsClient["get"]>[2]): Promise<{ config: { environments?: Record<string, EnvironmentConfig> }; notes: string[] }> {
+  const notes: string[] = [];
+  const out: Record<string, EnvironmentConfig> = {};
+  for (const e of await listEnvironments(client, project, budget)) {
+    const env: EnvironmentConfig = {};
+    if (isString(e.description) && e.description !== "") env.description = e.description;
+    out[e.name] = env;
+    const rows = await client.list<ApiCheck>("checkConfigurations", checksPath(project), budget, {
+      query: { resourceType: "environment", resourceId: String(e.id), $expand: "settings" },
+    });
+    const left = (what: string) => notes.push(`environment ${e.name}: ${what}`);
+    let approval: ApiCheck | undefined;
+    let hours: ApiCheck | undefined;
+    const tasks = new Map<string, ApiCheck[]>();
+    for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+      const settings = asObj(row.settings);
+      const typeId = row.type?.id?.toLowerCase();
+      if (typeId === APPROVAL_TYPE.id) {
+        if (approval) left("a second approval check is not written; reconcile manages only the first");
+        else approval = row;
+      } else if (typeId === TASK_CHECK_TYPE.id) {
+        if (asObj(settings.definitionRef).name === BUSINESS_HOURS_DEFINITION.name) {
+          if (hours) left("a second business hours check is not written; reconcile manages only the first");
+          else hours = row;
+        } else if (!isString(settings.displayName) || settings.displayName === "") {
+          left("a task check with no displayName is not written; the policy keys a task check on its name");
+        } else {
+          const key = settings.displayName.toLowerCase();
+          tasks.set(key, [...(tasks.get(key) ?? []), row]);
+        }
+      } else {
+        left(`check '${row.type?.name ?? "unknown type"}' is of a type the warden does not manage`);
+      }
+    }
+
+    const checks: EnvironmentChecksConfig = {};
+    if (approval) {
+      const s = asObj(approval.settings);
+      const ids = (Array.isArray(s.approvers) ? s.approvers : []).map((a) => asObj(a).id).filter(isString);
+      const names = await writableIdentityNames(client, ids, budget);
+      const missing = ids.filter((id) => !names.has(id));
+      if (missing.length > 0) {
+        left(`the approval check is not written: ${missing.length} approver${missing.length > 1 ? "s have" : " has"} no name that resolves to ${missing.length > 1 ? "them" : "it"} alone`);
+      } else {
+        const a: ApprovalCheckConfig = { approvers: sortedNames(ids.map((id) => names.get(id)!)) };
+        if (isNumber(s.minRequiredApprovers)) a.minRequiredApprovers = s.minRequiredApprovers;
+        if (isString(s.instructions)) a.instructions = s.instructions;
+        if (isString(s.executionOrder)) a.executionOrder = s.executionOrder;
+        if (isNumber(approval.timeout)) a.timeout = approval.timeout;
+        checks.approval = a;
+      }
+    }
+    if (hours) {
+      const live: LiveCheck = { id: hours.id, env: e.name, kind: "business-hours", timeout: hours.timeout, settings: asObj(hours.settings) };
+      fillBusinessHours(live);
+      const b: BusinessHoursCheckConfig = {};
+      if (Array.isArray(live.businessDays)) b.businessDays = live.businessDays as string[];
+      if (isString(live.timeZone)) b.timeZone = live.timeZone;
+      if (isString(live.startTime)) b.startTime = live.startTime;
+      if (isString(live.endTime)) b.endTime = live.endTime;
+      if (isNumber(live.timeout)) b.timeout = live.timeout;
+      if (isNumber(live.retryInterval)) b.retryInterval = live.retryInterval;
+      checks.businessHours = b;
+    }
+    const written: TaskCheckConfig[] = [];
+    for (const same of tasks.values()) {
+      const name = String(asObj(same[0].settings).displayName);
+      if (same.length > 1) {
+        left(`${same.length} task checks are named '${name}'; none is written, since the policy keys a task check on its name`);
+        continue;
+      }
+      const s = asObj(same[0].settings);
+      const ref = asObj(s.definitionRef);
+      const inputs = asObj(s.inputs);
+      const refOk = Object.entries(ref).every(([k, v]) => ["id", "name", "version"].includes(k) && isString(v));
+      const inputsOk = Object.values(inputs).every(isString);
+      if (!refOk || !inputsOk) {
+        left(`task check '${name}' is not written: its ${refOk ? "inputs are" : "definitionRef is"} not all strings under the names the policy holds`);
+        continue;
+      }
+      const t: TaskCheckConfig = { displayName: name };
+      if (s.definitionRef !== undefined) t.definitionRef = ref as TaskCheckConfig["definitionRef"];
+      if (s.inputs !== undefined) t.inputs = inputs as Record<string, string>;
+      if (isNumber(s.retryInterval)) t.retryInterval = s.retryInterval;
+      if (isNumber(same[0].timeout)) t.timeout = same[0].timeout;
+      written.push(t);
+    }
+    if (written.length > 0) checks.tasks = written.sort((a, b) => a.displayName!.toLowerCase().localeCompare(b.displayName!.toLowerCase()));
+    if (Object.keys(checks).length > 0) env.checks = checks;
+  }
+  return { config: Object.keys(out).length === 0 ? {} : { environments: out }, notes };
 }

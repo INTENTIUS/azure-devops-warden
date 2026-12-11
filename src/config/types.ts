@@ -56,7 +56,14 @@ export interface AgentPoolConfig {
  * `ProjectConfig.agentQueues`. The queue is named after the pool. It has no
  * field of its own: naming the pool is the declaration.
  */
-export interface AgentQueueConfig {}
+export interface AgentQueueConfig {
+  /**
+   * Which pipelines may use this resource: `"all"` for open access, or the names of exactly the
+   * pipelines that may (a name with its folder, such as `\team\deploy`, when two pipelines share
+   * a name). Absent means not managed. Applied by the `pipeline-permissions` cycle.
+   */
+  pipelines?: "all" | string[];
+}
 
 /**
  * A project's pipeline settings: the booleans of `{project}/_apis/build/generalsettings`,
@@ -224,6 +231,12 @@ export interface ServiceConnectionConfig {
   secretParameters?: string[];
   /** The other projects the connection is shared into, by name. The declaring project always holds it. */
   sharedWith?: string[];
+  /**
+   * Which pipelines may use this resource: `"all"` for open access, or the names of exactly the
+   * pipelines that may (a name with its folder, such as `\team\deploy`, when two pipelines share
+   * a name). Absent means not managed. Applied by the `pipeline-permissions` cycle.
+   */
+  pipelines?: "all" | string[];
 }
 
 /** The approval check of an environment: who approves a deployment into it. */
@@ -288,6 +301,12 @@ export interface EnvironmentConfig {
   /** The environment's description. */
   description?: string;
   checks?: EnvironmentChecksConfig;
+  /**
+   * Which pipelines may use this resource: `"all"` for open access, or the names of exactly the
+   * pipelines that may (a name with its folder, such as `\team\deploy`, when two pipelines share
+   * a name). Absent means not managed. Applied by the `pipeline-permissions` cycle.
+   */
+  pipelines?: "all" | string[];
 }
 
 /** A variable in a variable group, keyed by name in `VariableGroupConfig.variables`. */
@@ -311,6 +330,12 @@ export interface VariableGroupConfig {
   variables?: Record<string, VariableConfig>;
   /** Other projects of the organization the group is shared with, by name. */
   sharedWith?: string[];
+  /**
+   * Which pipelines may use this resource: `"all"` for open access, or the names of exactly the
+   * pipelines that may (a name with its folder, such as `\team\deploy`, when two pipelines share
+   * a name). Absent means not managed. Applied by the `pipeline-permissions` cycle.
+   */
+  pipelines?: "all" | string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -329,6 +354,12 @@ export interface RepoConfig {
   branchPolicies?: BranchPolicyConfig[];
   /** Repository policies scoped to this repository. */
   repoPolicies?: RepoPolicyConfig[];
+  /**
+   * Which pipelines may use this resource: `"all"` for open access, or the names of exactly the
+   * pipelines that may (a name with its folder, such as `\team\deploy`, when two pipelines share
+   * a name). Absent means not managed. Applied by the `pipeline-permissions` cycle.
+   */
+  pipelines?: "all" | string[];
 }
 
 /** Desired state for one project, keyed by its name in `OrgConfig.projects`. Only declared projects are managed. */

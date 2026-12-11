@@ -107,6 +107,21 @@ export const projectsCycle = defineCycle({
 
   fieldPath: (scope, entry, field) =>
     field === "name" ? policyFieldPath(scope, "projects", entry.key, "previously") : policyFieldPath(scope, "projects", entry.key, field),
+
+  /** The description of each project being dumped. Visibility is not a policy field: a public project is named in a note. */
+  async dump({ client, budget, projects }) {
+    const all = await client.list<LiveProject>("projects", "_apis/projects", budget);
+    const byLower = new Map(all.map((p) => [p.name.toLowerCase(), p]));
+    const out: Record<string, ProjectConfig> = {};
+    const notes: string[] = [];
+    for (const name of projects) {
+      const p = byLower.get(name.toLowerCase());
+      if (p === undefined) continue;
+      out[name] = typeof p.description === "string" && p.description !== "" ? { description: p.description } : {};
+      if (p.visibility === "public") notes.push(`project ${name} is public; visibility is reported and not written, and reconcile warns about it`);
+    }
+    return { config: { projects: out }, notes };
+  },
 });
 
 /** The process template id from the reference's create sample. A project needs one at creation; it can be changed in the portal later. */

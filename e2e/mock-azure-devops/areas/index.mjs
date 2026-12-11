@@ -27,5 +27,6 @@ import environments from "./environments.mjs";
 import identities from "./identities.mjs";
 import buildDefinitions from "./build-definitions.mjs";
 import policies from "./policies.mjs";
+import pipelinePermissions from "./pipeline-permissions.mjs";
 
-export const AREAS = [projects, repositories, buildGeneralSettings, operations, serviceEndpoints, variableGroups, agentPools, environments, identities, buildDefinitions, policies];
+export const AREAS = [projects, repositories, buildGeneralSettings, operations, serviceEndpoints, variableGroups, agentPools, environments, identities, buildDefinitions, policies, pipelinePermissions];

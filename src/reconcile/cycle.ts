@@ -31,7 +31,7 @@ import type { ChangeSetEntry, RateBudget } from "@intentius/chant/reconcile";
 import type { GovernanceVerb } from "@intentius/chant/governance";
 import type { AzureDevOpsClient } from "../auth/client.js";
 import type { AreaKey } from "../auth/api-versions.js";
-import type { OwnedType } from "../config/types.js";
+import type { OrgConfig, OwnedType, ProjectConfig } from "../config/types.js";
 import type { OrgScope, ProjectScope, Scope } from "../config/scopes.js";
 
 /** The kind of scope a cycle runs in. */
@@ -39,6 +39,23 @@ export type ScopeKind = Scope["kind"];
 
 /** The scope type for a kind: `OrgScope` for `"org"`, `ProjectScope` for `"project"`. */
 export type ScopeOf<K extends ScopeKind> = K extends "org" ? OrgScope : ProjectScope;
+
+/** What `dump` works with: a client that only reads, a scope whose config is empty, and the run's budget. */
+export interface DumpContext<K extends ScopeKind = ScopeKind> {
+  client: AzureDevOpsClient;
+  scope: ScopeOf<K>;
+  budget: RateBudget;
+  /** The projects being dumped, as the organization names them. An organization cycle that writes per-project fields reads it. */
+  projects: readonly string[];
+}
+
+/** A cycle's share of the dumped policy in one scope. */
+export interface DumpPart<K extends ScopeKind = ScopeKind> {
+  /** The section or sections the cycle reconciles, as a policy writes them. `dump` merges the parts of every cycle into the scope's config. */
+  config: K extends "org" ? OrgConfig : ProjectConfig;
+  /** What was read and left out, and why. Written as comment lines above the policy. Never a secret value. */
+  notes?: string[];
+}
 
 /** What `fetchLive` and `apply` work with in one scope. */
 export interface CycleContext<K extends ScopeKind = ScopeKind> {
@@ -96,6 +113,13 @@ export interface AzureDevOpsCycle<K extends ScopeKind = ScopeKind, TDesired = un
   /** POST requests that only read. Any other non-GET request from `fetchLive` fails the cycle. */
   readsByPost?: readonly ReadByPost[];
   buildDesired(scope: ScopeOf<K>): TDesired | undefined;
+  /**
+   * How many objects the desired slice declares, for `report`'s held counts.
+   * Absent, it is the number of top-level keys of the slice, which is right for
+   * a collection keyed by name. A cycle whose slice is shaped otherwise says
+   * how to count, in the same units as its change entries.
+   */
+  declaredObjects?(desired: TDesired): number;
   fetchLive(ctx: CycleContext<K>, desired: TDesired): Promise<TLive>;
   diff(desired: TDesired, live: TLive, ctx: DiffContext<K>): CycleDiff;
   apply(ctx: CycleContext<K>, entry: ChangeSetEntry): Promise<void>;
@@ -105,6 +129,16 @@ export interface AzureDevOpsCycle<K extends ScopeKind = ScopeKind, TDesired = un
    * plan line can name the origin. Undefined when no policy field sets it.
    */
   fieldPath(scope: ScopeOf<K>, entry: ChangeSetEntry, field: string): string | undefined;
+  /**
+   * The live state of the cycle's sections in one scope, written as the
+   * policy that reconciles to it with an empty plan. Read with GET only (and
+   * `readsByPost`), from everything the scope holds rather than what a policy
+   * names. Names, never ids; no secret value; never `owned`. What cannot be
+   * written that way (an id with no name, an ambiguous duplicate) is left out
+   * and named in `notes`. Absent, `dump` leaves the cycle's sections out and
+   * says so.
+   */
+  dump?(ctx: DumpContext<K>): Promise<DumpPart<K>>;
 }
 
 /** Any cycle, whatever its types: what the registry and the runner hold. */

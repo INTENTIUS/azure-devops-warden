@@ -346,4 +346,43 @@ export const serviceConnectionsCycle = defineCycle({
     if (field.startsWith("data.")) return policyFieldPath(scope, "serviceConnections", entry.key, "data", field.slice("data.".length));
     return policyFieldPath(scope, "serviceConnections", entry.key, field);
   },
+
+  /**
+   * Every connection the project holds, shared ones included, with the
+   * projects it is shared into by name. A credential is never written: an
+   * authorization parameter the API returns as null, or whose name reads as
+   * a credential, is listed in `secretParameters` with no value.
+   */
+  async dump({ client, scope, budget }) {
+    const own = lower(scope.project);
+    const out: Record<string, ServiceConnectionConfig> = {};
+    for (const e of await listServiceEndpoints(client, scope.project, budget)) {
+      const c: ServiceConnectionConfig = {};
+      if (typeof e.type === "string" && e.type !== "") c.type = e.type;
+      if (typeof e.url === "string" && e.url !== "") c.url = e.url;
+      if (typeof e.description === "string" && e.description !== "") c.description = e.description;
+      const scheme = e.authorization?.scheme;
+      const parameters: Record<string, string> = {};
+      const secret: string[] = [];
+      for (const [k, v] of Object.entries(e.authorization?.parameters ?? {})) {
+        if (v === null || CREDENTIAL_PARAMETER.test(k)) secret.push(k);
+        else if (typeof v === "string") parameters[k] = v;
+      }
+      if (typeof scheme === "string" && scheme !== "") c.authorization = { scheme };
+      if (Object.keys(parameters).length > 0) c.authorization = { ...c.authorization, parameters };
+      if (secret.length > 0) c.secretParameters = secret.sort();
+      const data: Record<string, string> = {};
+      for (const [k, v] of Object.entries(e.data ?? {})) if (typeof v === "string") data[k] = v;
+      if (Object.keys(data).length > 0) c.data = data;
+      const shared = [
+        ...new Set((e.serviceEndpointProjectReferences ?? []).map((r) => r.projectReference.name).filter((n): n is string => typeof n === "string" && lower(n) !== own)),
+      ].sort((a, b) => (lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0));
+      if (shared.length > 0) c.sharedWith = shared;
+      out[e.name] = c;
+    }
+    return { config: Object.keys(out).length === 0 ? {} : { serviceConnections: out } };
+  },
 });
+
+/** An authorization parameter whose name reads as a credential. `dump` never writes its value, whatever the API returns. */
+const CREDENTIAL_PARAMETER = /(key|password|secret|token|certificate)$/i;

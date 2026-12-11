@@ -124,6 +124,24 @@ Azure DevOps limits each identity to a share of its throughput over a sliding fi
 
 Every request counts against the run's request budget. An organization with many projects can need more than the default of 1000; when the budget runs out the run stops, reports the work it did not reach, and the message names `--request-budget`, which raises it.
 
+## Adopting an existing project
+
+A project that already holds branch policies, service connections and variable groups needs a starting policy that describes it as it is. `dump` writes one from the live state, sending only reads:
+
+```sh
+azure-devops-warden dump --org acme --token-env AZDO_TOKEN --project Platform --out governance.yml
+azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN
+```
+
+The dry run that follows plans nothing: every section matches what the project holds. From there:
+
+1. Read the comments at the top of the file. They name each object the dump left out and say why; an enterprise managed policy is one example.
+2. Cut the policy down to what you want the warden to hold. A section you remove is no longer read or changed.
+3. Change a value and run a dry run to see the one change it plans.
+4. Add `owned` for the types whose undeclared objects should be deleted, once the policy names everything of that type you mean to keep. The dump never writes `owned`, so until then nothing is deleted.
+
+Secret variables come out as `secret: true` with no value, and a service connection's credential is listed by name under `secretParameters`. The live values stay where they are; the environment variables `AZDO_SECRET_...` are needed only to create a secret or to rotate one. [CLI.md](CLI.md) has the flags, including `--format ts` for a TypeScript policy.
+
 ## Reading drift from a chant workspace
 
 `chant workspace drift --member <name>` reads a member of the `forge-governance` kind through the package's drift reader, `dist/drift-reader.mjs`. It loads the member's policy from `governance.yml`, or from `governance.ts` when there is no YAML file. Then it runs every cycle in a dry run against the organization and writes one record per node of the member's graph. A record says the node is in sync, or drifted with the fields that differ, or not observed when a cycle could not read it. No write is sent.

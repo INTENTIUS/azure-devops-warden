@@ -8,7 +8,7 @@
  */
 
 import { REPO_POLICY_TYPES } from "../config/policy-key.js";
-import { applyPolicy, buildDesiredPolicies, diffPolicies, fetchLivePolicies, policyFieldPathOf, type PolicyCycleSpec } from "./_policies.js";
+import { applyPolicy, buildDesiredPolicies, diffPolicies, dumpPolicies, fetchLivePolicies, policyFieldPathOf, type PolicyCycleSpec } from "./_policies.js";
 import { defineCycle } from "./_shared.js";
 
 export const REPO_POLICIES: PolicyCycleSpec = {
@@ -25,8 +25,10 @@ export const repoPoliciesCycle = defineCycle({
   scopeKind: "project",
   ownedTypes: ["repo-policy"],
   buildDesired: (scope) => buildDesiredPolicies(REPO_POLICIES, scope),
+  declaredObjects: (desired) => desired.items.length,
   fetchLive: (ctx, desired) => fetchLivePolicies(REPO_POLICIES, ctx, desired),
   diff: (desired, live, ctx) => diffPolicies(REPO_POLICIES, desired, live, ctx),
   apply: (ctx, entry) => applyPolicy(REPO_POLICIES, ctx, entry),
   fieldPath: (scope, entry, field) => policyFieldPathOf(REPO_POLICIES, scope, entry.key, field),
+  dump: (ctx) => dumpPolicies(REPO_POLICIES, ctx),
 });

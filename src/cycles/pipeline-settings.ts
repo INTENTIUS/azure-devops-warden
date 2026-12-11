@@ -13,6 +13,7 @@
 
 import { AzureDevOpsApiError } from "../auth/errors.js";
 import type { PipelineSettingsConfig } from "../config/types.js";
+import { readGovernanceSchema } from "../config/validate.js";
 import {
   declaredFieldChanges,
   defineCycle,
@@ -42,6 +43,9 @@ export const pipelineSettingsCycle = defineCycle({
   buildDesired(scope): PipelineSettingsConfig | undefined {
     return scope.config.pipelineSettings;
   },
+
+  /** The settings are one object per project. */
+  declaredObjects: () => 1,
 
   /** One GET. An absent field is not asked for, since the API returns the whole object. */
   fetchLive({ client, scope, budget }): Promise<LivePipelineSettings> {
@@ -80,4 +84,15 @@ export const pipelineSettingsCycle = defineCycle({
   },
 
   fieldPath: (scope, _entry, field) => policyFieldPath(scope, "pipelineSettings", field),
+
+  /** Every setting the policy schema knows, as the project reads it, an organization-enforced value included. */
+  async dump({ client, scope, budget }) {
+    const live = await client.get<LivePipelineSettings>("buildGeneralSettings", projectApi(scope, PATH), budget);
+    const defs = (readGovernanceSchema().$defs ?? {}) as Record<string, { properties?: Record<string, unknown> }>;
+    const settings: Record<string, boolean> = {};
+    for (const field of Object.keys(defs.PipelineSettingsConfig?.properties ?? {})) {
+      if (typeof live[field] === "boolean") settings[field] = live[field];
+    }
+    return { config: Object.keys(settings).length === 0 ? {} : { pipelineSettings: settings as PipelineSettingsConfig } };
+  },
 });

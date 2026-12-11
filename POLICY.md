@@ -149,7 +149,7 @@ The values of a `tasks` entry are the ones the organization's own check holds.
 
 ### `agentPools` and `agentQueues`
 
-An organization's `agentPools` section is keyed by pool name; a pool takes `autoProvision`, `autoUpdate` and `create`. A project's `agentQueues` section is keyed by the name of a pool the project has a queue on, and each value is empty. A pool the service hosts takes no field.
+An organization's `agentPools` section is keyed by pool name; a pool takes `autoProvision`, `autoUpdate` and `create`. A project's `agentQueues` section is keyed by the name of a pool the project has a queue on, and each value is empty or holds `pipelines` (see below). A pool the service hosts takes no field.
 
 ```yaml
 orgs:
@@ -168,6 +168,28 @@ orgs:
 ```
 
 [CYCLES.md](CYCLES.md) describes both cycles and what they never delete.
+
+### `pipelines` on a protected resource
+
+A service connection, an environment, a variable group, an agent queue and a repository each take an optional `pipelines` field: `all` for open access, or a list of pipeline names that may use the resource and no others. Absent, the permission is not managed. A pipeline is named as the portal shows it, or with its folder (`\team\deploy`) when two pipelines share a name.
+
+```yaml
+      Platform:
+        serviceConnections:
+          azure-prod:
+            pipelines: [deploy-api]
+        environments:
+          prod:
+            pipelines: all
+        agentQueues:
+          build:
+            pipelines: [build-api]
+        repos:
+          api:
+            pipelines: [build-api]
+```
+
+The `pipeline-permissions` cycle applies it on a preview API; [CYCLES.md](CYCLES.md) lists what it sends. The cycle deletes nothing, so `owned` does not apply to it.
 
 ### `serviceConnections`
 

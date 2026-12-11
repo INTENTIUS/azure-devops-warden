@@ -51,6 +51,7 @@ import {
 } from "../config/policy-key.js";
 import type { CycleContext, CycleDiff, DiffContext } from "../reconcile/cycle.js";
 import { isNotFound, policyFieldPath } from "./_shared.js";
+import { writableIdentityNames } from "./_identities.js";
 
 // ---------------------------------------------------------------------------
 // The types
@@ -203,7 +204,7 @@ export interface LivePolicy {
   statusTarget?: string;
 }
 
-interface Definition {
+export interface Definition {
   id: number;
   name: string;
   path?: string;
@@ -222,7 +223,7 @@ interface Identity {
 }
 
 /** A name the policy gives, resolved to an id or to the reason it is not one. */
-type Resolved<T> = { ok: T } | { error: string };
+export type Resolved<T> = { ok: T } | { error: string };
 
 export interface LivePolicies {
   /** False when the project is not there yet (a dry run before it is created): nothing is live and type ids are found at apply. */
@@ -287,15 +288,15 @@ export function policyTypeIds(client: AzureDevOpsClient, project: string, budget
   });
 }
 
-function definitions(client: AzureDevOpsClient, project: string, budget: RateBudget): Promise<Definition[]> {
+export function definitions(client: AzureDevOpsClient, project: string, budget: RateBudget): Promise<Definition[]> {
   return once(runCache(client).definitions, project.toLowerCase(), () =>
     client.list<Definition>("buildDefinitions", projectPath(project, "_apis/build/definitions"), budget),
   );
 }
 
-const fullPipelineName = (d: Definition): string => `${(d.path ?? "\\").replace(/\\+$/, "")}\\${d.name}`;
+export const fullPipelineName = (d: Definition): string => `${(d.path ?? "\\").replace(/\\+$/, "")}\\${d.name}`;
 
-function resolvePipeline(defs: Definition[], name: string, project: string): Resolved<Definition> {
+export function resolvePipeline(defs: Definition[], name: string, project: string): Resolved<Definition> {
   const lower = name.toLowerCase();
   const hits = name.includes("\\")
     ? defs.filter((d) => fullPipelineName(d).toLowerCase() === (lower.startsWith("\\") ? lower : `\\${lower}`))
@@ -792,3 +793,128 @@ export async function applyPolicy(spec: PolicyCycleSpec, ctx: CycleContext<"proj
 
 /** Used by tests: the key the cycle gives a live configuration that is alone in its list. */
 export const _liveKeyForTest = (l: LivePolicy, live: LivePolicies): string => keyAt(liveParts(l, live), 0);
+
+// ---------------------------------------------------------------------------
+// dump
+// ---------------------------------------------------------------------------
+
+/** What the dump of a policy section returns: the project's list and each repository's. */
+export interface DumpedPolicies {
+  config: { branchPolicies?: Obj[]; repoPolicies?: Obj[]; repos?: Record<string, Obj> };
+  notes: string[];
+}
+
+/**
+ * Every configuration of the section's types in the project, written under
+ * the policy's names, with every field the type takes, so each matches its
+ * live configuration on the next reconcile and nothing differs. Path filters
+ * and reviewers, the discriminators of a group of several, are written
+ * whenever the configuration has them.
+ *
+ * Left out and named in a note: a configuration with more than one scope
+ * entry (by id, so it can be split by hand), an enterprise managed one, two
+ * or more with the same full key (an ambiguity reconcile does not write
+ * either), and one whose repository, pipeline or reviewer has no name that
+ * resolves back to it alone.
+ */
+export async function dumpPolicies(spec: PolicyCycleSpec, ctx: CycleContext<"project">): Promise<DumpedPolicies> {
+  const { client, scope, budget } = ctx;
+  const notes: string[] = [];
+  const live = await fetchLivePolicies(spec, ctx, { items: [], projectWide: true, repos: [] });
+
+  for (const m of live.multiScope) {
+    notes.push(`configuration ${m.id} (${m.typeName}) has ${m.scopes} scope entries; split it into one configuration per scope to manage it`);
+  }
+
+  // The full key reconcile matches on, with ids: two live configurations that share it are an ambiguity.
+  const fullKey = (l: LivePolicy): string => {
+    const target = l.type === "build-validation" ? `#${l.buildDefinitionId}` : l.type === "status-check" ? (l.statusTarget ?? "/") : "";
+    const base = spec.branchScoped ? `${(l.repositoryId ?? "*").toLowerCase()}|${l.type}|${branchCmp(l.matchKind, l.refName)}|${target}` : `${(l.repositoryId ?? "*").toLowerCase()}|${l.type}`;
+    const disc = [JSON.stringify(l.pathFilters), sortedIds(l.reviewerIds)].slice(0, discriminatorCount(l.type));
+    return [base, ...disc].join("|");
+  };
+  const byKey = new Map<string, LivePolicy[]>();
+  for (const l of live.configs) byKey.set(fullKey(l), [...(byKey.get(fullKey(l)) ?? []), l]);
+
+  const defs = live.configs.some((c) => c.type === "build-validation") ? await definitions(client, scope.project, budget) : [];
+  const reviewerNames = await writableIdentityNames(client, live.configs.flatMap((c) => c.reviewerIds), budget);
+
+  const lists = new Map<string, Obj[]>();
+  const where = (l: LivePolicy): string => `${l.repositoryId === null ? "*" : (live.repoNameById.get(l.repositoryId) ?? "a repository")}/${l.type}${l.refName ? ` on ${l.refName}` : ""}`;
+  for (const l of live.configs) {
+    const same = byKey.get(fullKey(l))!;
+    if (same.length > 1) {
+      if (same[0] === l) notes.push(`${where(l)}: ${same.length} live configurations (ids ${same.map((s) => s.id).join(", ")}) have the same key, an ambiguity reconcile does not write, so none is written`);
+      continue;
+    }
+    if (l.isEnterpriseManaged) {
+      notes.push(`${where(l)}: enterprise managed (id ${l.id}); the warden does not change or delete it`);
+      continue;
+    }
+    const repo = l.repositoryId === null ? "*" : live.repoNameById.get(l.repositoryId);
+    if (repo === undefined) {
+      notes.push(`configuration ${l.id}: its repository is not in the project's repository list`);
+      continue;
+    }
+    const entry: Obj = { type: l.type };
+    if (spec.branchScoped) {
+      const m = l.matchKind ?? "exact";
+      if (m !== "exact" && m !== "prefix" && m !== "defaultbranch") {
+        notes.push(`${where(l)}: matchKind '${l.matchKind}' is not one the policy holds`);
+        continue;
+      }
+      if (m === "defaultbranch") entry.matchKind = "defaultBranch";
+      else {
+        if (m === "prefix") entry.matchKind = "prefix";
+        if (l.refName !== undefined) entry.refName = l.refName.startsWith("refs/heads/") ? l.refName.slice("refs/heads/".length) : l.refName;
+      }
+    }
+    if (typeof l.isEnabled === "boolean") entry.isEnabled = l.isEnabled;
+    if (typeof l.isBlocking === "boolean") entry.isBlocking = l.isBlocking;
+    let skip: string | undefined;
+    for (const field of TYPE_FIELDS[l.type]) {
+      if (field === "pipeline") {
+        const name = l.buildDefinitionId === undefined ? undefined : pipelineNameFor(defs, l.buildDefinitionId, scope.project);
+        if (name === undefined) skip = `build pipeline ${l.buildDefinitionId === undefined ? "(none set)" : `definition ${l.buildDefinitionId}`} has no name that resolves to it alone`;
+        else entry.pipeline = name;
+      } else if (field === "reviewers") {
+        const missing = l.reviewerIds.filter((id) => !reviewerNames.has(id));
+        if (missing.length > 0) skip = `${missing.length} reviewer${missing.length > 1 ? "s have" : " has"} no name that resolves to ${missing.length > 1 ? "them" : "it"} alone`;
+        else entry.reviewers = sortNames(l.reviewerIds.map((id) => reviewerNames.get(id)!));
+      } else if (field === "pathFilters") {
+        if (settingOf(l.settings, "filenamePatterns") !== undefined && settingOf(l.settings, "filenamePatterns") !== null) entry.pathFilters = l.pathFilters;
+      } else {
+        const v = settingOf(l.settings, apiKeyOf(field));
+        if (v !== undefined && v !== null) entry[field] = v;
+      }
+    }
+    if (skip !== undefined) {
+      notes.push(`${where(l)} (id ${l.id}) is not written: ${skip}`);
+      continue;
+    }
+    lists.set(repo, [...(lists.get(repo) ?? []), entry]);
+  }
+
+  // Each list in key order, so two dumps of one state are the same bytes.
+  const sorted = (entries: Obj[]): Obj[] => {
+    const keys = spec.branchScoped ? branchPolicyKeys(entries) : repoPolicyKeys(entries);
+    return entries.map((e, i) => [keys[i], e] as const).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, e]) => e);
+  };
+  const config: DumpedPolicies["config"] = {};
+  for (const [repo, entries] of lists) {
+    if (repo === "*") config[spec.section] = sorted(entries);
+    else (config.repos ??= {})[repo] = { [spec.section]: sorted(entries) };
+  }
+  return { config, notes };
+}
+
+/** The pipeline's name, or its folder and name when the name alone names several, as `resolvePipeline` reads it back. */
+function pipelineNameFor(defs: Definition[], id: number, project: string): string | undefined {
+  const d = defs.find((x) => x.id === id);
+  if (d === undefined) return undefined;
+  for (const name of [d.name, fullPipelineName(d)]) {
+    const r = resolvePipeline(defs, name, project);
+    if ("ok" in r && r.ok.id === id) return name;
+  }
+  return undefined;
+}

@@ -24,6 +24,7 @@
 import type { ChangeSetEntry, RateBudget } from "@intentius/chant/reconcile";
 import { AzureDevOpsApiError } from "../auth/errors.js";
 import { projectPath, type AzureDevOpsClient } from "../auth/client.js";
+import type { AgentQueueConfig } from "../config/types.js";
 import { agentPoolId, listAgentPools } from "./agent-pools.js";
 import { defineCycle, diffNamed, isNotFound, policyFieldPath } from "./_shared.js";
 
@@ -172,4 +173,23 @@ export const agentQueuesCycle = defineCycle({
   },
 
   fieldPath: (scope, entry) => policyFieldPath(scope, "agentQueues", entry.key),
+
+  /**
+   * The queues the cycle manages, keyed by pool. The queue of a hosted pool
+   * and the queue an autoProvision pool puts in every project are not the
+   * policy's to add or remove, so they are named in a note and left out.
+   */
+  async dump({ client, scope, budget }) {
+    const pools = await listAgentPools(client, budget);
+    const autoProvisioned = new Set(pools.filter((p) => p.autoProvision === true).map((p) => p.name.toLowerCase()));
+    const queues: Record<string, AgentQueueConfig> = {};
+    const skipped: string[] = [];
+    for (const q of await readQueues(client, scope.project, budget)) {
+      const pool = q.pool?.name ?? q.name;
+      if (q.pool?.isHosted === true || autoProvisioned.has(pool.toLowerCase())) skipped.push(pool);
+      else queues[pool] = {};
+    }
+    const notes = skipped.length === 0 ? [] : [`queue${skipped.length > 1 ? "s" : ""} on ${skipped.sort().join(", ")}: on a hosted pool or provisioned by its pool (autoProvision), not the policy's to add or remove`];
+    return { config: Object.keys(queues).length === 0 ? {} : { agentQueues: queues }, notes };
+  },
 });

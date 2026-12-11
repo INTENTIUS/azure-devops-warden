@@ -21,6 +21,7 @@ type Shape =
   | { kind: "enum"; values: string[] }
   | { kind: "ref"; name: string }
   | { kind: "array"; items: Shape }
+  | { kind: "union"; of: Shape[] }
   | { kind: "map"; values: Shape };
 
 /** An interface or a `$defs` entry: its fields, or open when it takes any field. */
@@ -37,6 +38,8 @@ const show = (s: Shape): string => {
       return s.name;
     case "array":
       return `${show(s.items)}[]`;
+    case "union":
+      return `union(${s.of.map(show).sort().join("|")})`;
     case "map":
       return `Record<string, ${show(s.values)}>`;
     default:
@@ -56,6 +59,12 @@ function typeShape(node: ts.TypeNode, aliases: Map<string, ts.TypeNode>): Shape 
   if (ts.isArrayTypeNode(node)) return { kind: "array", items: typeShape(node.elementType, aliases) };
   if (ts.isUnionTypeNode(node) && node.types.every((t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal))) {
     return { kind: "enum", values: node.types.map((t) => ((t as ts.LiteralTypeNode).literal as ts.StringLiteral).text).sort() };
+  }
+  if (ts.isUnionTypeNode(node)) {
+    return {
+      kind: "union",
+      of: node.types.map((t) => (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal) ? { kind: "enum" as const, values: [t.literal.text] } : typeShape(t, aliases))),
+    };
   }
   if (ts.isTypeReferenceNode(node)) {
     const name = node.typeName.getText();
@@ -104,6 +113,7 @@ const refName = (ref: string): string => {
 
 function schemaShape(s: Json, where: string): Shape {
   if (typeof s.$ref === "string") return { kind: "ref", name: refName(s.$ref) };
+  if (Array.isArray(s.anyOf)) return { kind: "union", of: (s.anyOf as Json[]).map((m, i) => schemaShape(m, `${where}|${i}`)) };
   if (Array.isArray(s.enum)) return { kind: "enum", values: (s.enum as string[]).slice().sort() };
   switch (s.type) {
     case "string":

@@ -82,3 +82,52 @@ export async function identityNames(client: AzureDevOpsClient, ids: readonly str
   for (const i of Array.isArray(found) ? found : (found.value ?? [])) out.set(i.id, displayOf(i));
   return out;
 }
+
+/**
+ * For `dump`: a name for each identity id that resolves back to that id and
+ * no other, so a dumped approver or reviewer resolves on the next reconcile.
+ * The candidates, in order: the display name, a group's name without its
+ * `[scope]\` prefix, the provider's display name, the mail address and the
+ * account name. An id with no such name, or one the service does not return,
+ * keeps no entry, and the caller leaves out what names it.
+ */
+export async function writableIdentityNames(client: AzureDevOpsClient, ids: readonly string[], budget: RateBudget): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return out;
+  const found = await client.get<{ value?: ApiIdentity[] } | ApiIdentity[]>("identities", "_apis/identities", budget, {
+    identityIds: wanted.join(","),
+    queryMembership: "None",
+  });
+  const searched = new Map<string, Set<string>>();
+  const idsNamed = async (name: string): Promise<Set<string>> => {
+    const key = name.toLowerCase();
+    let hit = searched.get(key);
+    if (!hit) {
+      const res = await client.get<{ value?: ApiIdentity[] } | ApiIdentity[]>("identities", "_apis/identities", budget, {
+        searchFilter: "General",
+        filterValue: name,
+        queryMembership: "None",
+      });
+      const list = Array.isArray(res) ? res : (res.value ?? []);
+      hit = new Set(list.filter((i) => namesOf(i).includes(key)).map((i) => i.id.toLowerCase()));
+      searched.set(key, hit);
+    }
+    return hit;
+  };
+  for (const i of Array.isArray(found) ? found : (found.value ?? [])) {
+    const asked = wanted.find((w) => w.toLowerCase() === i.id.toLowerCase());
+    if (asked === undefined) continue;
+    const provider = i.providerDisplayName;
+    const unscoped = provider?.includes("\\") ? provider.slice(provider.lastIndexOf("\\") + 1) : undefined;
+    const candidates = [i.customDisplayName, unscoped, provider, prop(i, "Mail"), prop(i, "Account")].filter((n): n is string => !!n);
+    for (const name of [...new Set(candidates)]) {
+      const hits = await idsNamed(name);
+      if (hits.size === 1 && hits.has(i.id.toLowerCase())) {
+        out.set(asked, name);
+        break;
+      }
+    }
+  }
+  return out;
+}

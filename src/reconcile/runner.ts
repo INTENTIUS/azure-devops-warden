@@ -67,6 +67,8 @@ export interface RunReconcileOptions {
 /** One cycle in one scope. chant's result, with the scope's kind and the plan as lines. */
 export interface WardenCycleResult extends CycleResult {
   scopeKind: Scope["kind"];
+  /** How many objects the policy declares in this scope for this cycle (`AzureDevOpsCycle.declaredObjects`). */
+  declared: number;
   lines: PlanLine[];
   /** What the cycle reports and does not change, such as a public project. Printed as `warning:` lines. */
   warnings: string[];
@@ -188,7 +190,9 @@ export async function runReconcile(opts: RunReconcileOptions): Promise<WardenRec
       const lines = cs.entries.flatMap((e) =>
         entryLines(scope.id, cycle.name, e, (field) => cycle.fieldPath(scope, e, field), opts.provenance),
       );
-      out.cycles.push({ ...cr, scopeKind: scope.kind, lines, warnings: warned[i] ?? [], errors: objectErrors[i] ?? [] });
+      const desired = at(cr.org).desired;
+      const declaredCount = cycle.declaredObjects ? cycle.declaredObjects(desired) : Object.keys((desired ?? {}) as object).length;
+      out.cycles.push({ ...cr, scopeKind: scope.kind, declared: declaredCount, lines, warnings: warned[i] ?? [], errors: objectErrors[i] ?? [] });
       out.changeSets.push(cs);
     });
     out.errored.push(...result.errored);

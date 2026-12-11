@@ -142,4 +142,26 @@ export const agentPoolsCycle = defineCycle({
   },
 
   fieldPath: (scope, entry, field) => policyFieldPath(scope, "agentPools", entry.key, field),
+
+  /**
+   * Every self-hosted automation pool of the organization, with `autoProvision`
+   * and `autoUpdate`. A hosted pool has nothing the warden writes, so it is
+   * named in a note and left out.
+   */
+  async dump({ client, budget }) {
+    const pools: Record<string, AgentPoolConfig> = {};
+    const hosted: string[] = [];
+    for (const p of await listAgentPools(client, budget)) {
+      if (p.isHosted) {
+        hosted.push(p.name);
+        continue;
+      }
+      const pool: AgentPoolConfig = {};
+      if (typeof p.autoProvision === "boolean") pool.autoProvision = p.autoProvision;
+      if (typeof p.autoUpdate === "boolean") pool.autoUpdate = p.autoUpdate;
+      pools[p.name] = pool;
+    }
+    const notes = hosted.length === 0 ? [] : [`hosted agent pool${hosted.length > 1 ? "s" : ""} ${hosted.sort().join(", ")}: hosted by Azure DevOps, nothing to manage`];
+    return { config: Object.keys(pools).length === 0 ? {} : { agentPools: pools }, notes };
+  },
 });

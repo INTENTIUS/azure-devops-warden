@@ -122,4 +122,19 @@ export const reposCycle = defineCycle({
 
   fieldPath: (scope, entry, field) =>
     field === "name" ? policyFieldPath(scope, "repos", entry.key, "previously") : policyFieldPath(scope, "repos", entry.key, field),
+
+  /** Every repository of the project: its default branch (`refs/heads/` dropped) and `archived` when it is disabled. */
+  async dump({ client, scope, budget }) {
+    const repos = await client.list<ApiRepo>("repositories", projectPath(scope.project, "_apis/git/repositories"), budget);
+    const out: Record<string, RepoConfig> = {};
+    for (const r of repos) {
+      const repo: RepoConfig = {};
+      if (typeof r.defaultBranch === "string" && r.defaultBranch !== "") {
+        repo.defaultBranch = r.defaultBranch.startsWith("refs/heads/") ? r.defaultBranch.slice("refs/heads/".length) : r.defaultBranch;
+      }
+      if (r.isDisabled === true) repo.archived = true;
+      out[r.name] = repo;
+    }
+    return { config: Object.keys(out).length === 0 ? {} : { repos: out } };
+  },
 });

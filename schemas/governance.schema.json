@@ -44,7 +44,9 @@
       "type": "object",
       "description": "A project's queue on an agent pool, keyed by the pool's name. It has no field of its own.",
       "additionalProperties": false,
-      "properties": {}
+      "properties": {
+        "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
+      }
     },
     "PipelineSettingsConfig": {
       "type": "object",
@@ -141,7 +143,8 @@
         "authorization": { "$ref": "#/$defs/ServiceConnectionAuthorization" },
         "data": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The type-specific settings of the endpoint" },
         "secretParameters": { "type": "array", "items": { "type": "string" }, "description": "Authorization parameters a create reads from AZDO_SECRET_<NAME> environment variables" },
-        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "The other projects the connection is shared into, by name" }
+        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "The other projects the connection is shared into, by name" },
+        "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
       }
     },
     "ApprovalCheckConfig": {
@@ -201,7 +204,8 @@
       "additionalProperties": false,
       "properties": {
         "description": { "type": "string", "description": "The environment's description" },
-        "checks": { "$ref": "#/$defs/EnvironmentChecksConfig" }
+        "checks": { "$ref": "#/$defs/EnvironmentChecksConfig" },
+        "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
       }
     },
     "VariableConfig": {
@@ -221,7 +225,8 @@
         "previously": { "type": "string", "description": "The group's former name; a rename is planned as an update" },
         "description": { "type": "string" },
         "variables": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableConfig" } },
-        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "Other projects of the organization the group is shared with, by name" }
+        "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "Other projects of the organization the group is shared with, by name" },
+        "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
       }
     },
     "RepoConfig": {
@@ -232,7 +237,8 @@
         "defaultBranch": { "type": "string", "description": "Default branch; main is sent as refs/heads/main" },
         "archived": { "type": "boolean", "description": "True disables the repository (isDisabled)" },
         "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
-        "repoPolicies": { "type": "array", "items": { "$ref": "#/$defs/RepoPolicyConfig" } }
+        "repoPolicies": { "type": "array", "items": { "$ref": "#/$defs/RepoPolicyConfig" } },
+        "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
       }
     },
     "ProjectConfig": {

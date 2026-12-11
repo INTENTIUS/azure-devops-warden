@@ -178,6 +178,9 @@ export const variableGroupsCycle = defineCycle({
     );
   },
 
+  /** Groups and their variables, the two types the diff writes entries for. */
+  declaredObjects: (desired) => Object.values(desired).reduce((n, g) => n + 1 + Object.keys(g.variables ?? {}).length, 0),
+
   async fetchLive({ client, scope, budget }): Promise<Map<string, LiveGroup>> {
     let groups: ApiVariableGroup[];
     try {
@@ -256,6 +259,36 @@ export const variableGroupsCycle = defineCycle({
     }
     const { group, name } = splitKey(entry.key);
     return policyFieldPath(scope, "variableGroups", group, "variables", name, field);
+  },
+
+  /**
+   * Every group the project holds, shared ones included, with its variables.
+   * A plain variable is written with its value; a secret one as
+   * `secret: true` with no value, since the API never returns it. A group
+   * that is not `Vsts` (a Key Vault link) is named in a note and left out.
+   */
+  async dump({ client, scope, budget }) {
+    const out: Record<string, VariableGroupConfig> = {};
+    const notes: string[] = [];
+    for (const api of await listVariableGroups(client, scope.project, budget)) {
+      const g = toLive(scope, api);
+      if (!g.managed) {
+        notes.push(`variable group ${g.name} has type '${g.type}' (a Key Vault link or another provider); the warden does not reconcile it`);
+        continue;
+      }
+      const group: VariableGroupConfig = {};
+      if (g.description !== "") group.description = g.description;
+      if (g.sharedWith.length > 0) group.sharedWith = g.sharedWith;
+      const variables: Record<string, VariableConfig> = {};
+      for (const [name, v] of g.variables) {
+        const variable: VariableConfig = v.isSecret ? { secret: true } : v.value !== undefined ? { value: v.value } : {};
+        if (v.isReadOnly) variable.isReadOnly = true;
+        variables[name] = variable;
+      }
+      if (Object.keys(variables).length > 0) group.variables = variables;
+      out[g.name] = group;
+    }
+    return { config: Object.keys(out).length === 0 ? {} : { variableGroups: out }, notes };
   },
 });
 
