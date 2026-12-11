@@ -8,9 +8,9 @@
  * Needs `npm run build` first (just e2e builds). The scratch workspaces and
  * the tarball live in a temp directory; nothing is written in the repository.
  *
- * One test needs a chant newer than the pin: two wardens pinned in one
- * workspace, each member naming its package with `kindPackage`. It runs
- * against the chant binary CHANT_BIN names and is skipped when that is unset.
+ * The last test pins two wardens in one workspace, each member naming its
+ * package with `kindPackage`. Set CHANT_BIN to run it against another chant
+ * binary than the pinned one.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
@@ -151,9 +151,9 @@ describe("the packed warden in a workspace, with the pinned chant", () => {
   });
 });
 
-const CHANT_BIN = process.env.CHANT_BIN;
+const CHANT_BIN = process.env.CHANT_BIN ?? PINNED_CHANT;
 
-describe.skipIf(!CHANT_BIN)("beside another warden, with the chant CHANT_BIN names (set it to a chant that has kindPackage; skipped otherwise)", () => {
+describe("beside another warden", () => {
   const OTHER = "@acme/other-warden";
   test("each member's kindPackage picks its own warden's kind, and the check, ls and graph agree", () => {
     const dir = workspace(
@@ -188,11 +188,11 @@ describe.skipIf(!CHANT_BIN)("beside another warden, with the chant CHANT_BIN nam
         ],
       }),
     );
-    const ls = chant(CHANT_BIN!, dir, "workspace", "ls");
+    const ls = chant(CHANT_BIN, dir, "workspace", "ls");
     expect(ls.status, ls.out).toBe(0);
-    const check = chant(CHANT_BIN!, dir, "workspace", "check");
+    const check = chant(CHANT_BIN, dir, "workspace", "check");
     expect(check.status, check.out).toBe(0);
-    const g = graphOf(CHANT_BIN!, dir);
+    const g = graphOf(CHANT_BIN, dir);
     expect(g.members.find((m) => m.name === "ado")).toMatchObject({ status: "composed" });
     expect(g.nodes.map((n) => n.id)).toContain("ado/repo/acme/Platform/api");
   });
