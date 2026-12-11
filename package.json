@@ -1,0 +1,62 @@
+{
+  "name": "@intentius/azure-devops-warden",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Keep an Azure DevOps organization and its projects in a declared state, with guardrails and drift correction",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/INTENTIUS/azure-devops-warden.git"
+  },
+  "homepage": "https://github.com/INTENTIUS/azure-devops-warden#readme",
+  "bugs": {
+    "url": "https://github.com/INTENTIUS/azure-devops-warden/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "azure-devops-warden": "bin/azure-devops-warden.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "schemas",
+    "workspace-kinds.json"
+  ],
+  "scripts": {
+    "tsc": "tsc --noEmit",
+    "lint:prose": "bash mkdocs-stage.sh && node scripts/lint-prose.mjs $(find docs -name '*.md')",
+    "test": "vitest run",
+    "test:e2e:run": "vitest run --config vitest.e2e.config.ts",
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --banner:js=\"import{createRequire as __cr}from'module';import{fileURLToPath as __ftp}from'url';import{dirname as __dn}from'path';const require=__cr(import.meta.url);const __filename=__ftp(import.meta.url);const __dirname=__dn(__filename);\" --external:@intentius/tsad-reference --outfile=dist/cli.js && chmod +x dist/cli.js && esbuild src/index.ts --bundle --platform=node --format=esm --external:@intentius/tsad-reference --banner:js=\"import{createRequire as __cr}from'module';import{fileURLToPath as __ftp}from'url';import{dirname as __dn}from'path';const require=__cr(import.meta.url);const __filename=__ftp(import.meta.url);const __dirname=__dn(__filename);\" --outfile=dist/index.js && npm run build:types && npm run build:graph && npm run build:drift",
+    "prepublishOnly": "npm run build",
+    "build:graph": "esbuild src/graph/entry.ts --bundle --platform=node --format=esm --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" --external:@intentius/tsad-reference --outfile=dist/graph-reader.mjs",
+    "build:drift": "esbuild src/drift/entry.ts --bundle --platform=node --format=esm --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" --external:@intentius/tsad-reference --outfile=dist/drift-reader.mjs",
+    "build:types": "tsc -p tsconfig.types.json"
+  },
+  "dependencies": {
+    "@intentius/tsad-reference": "^2.3.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@intentius/chant": "^0.124.122",
+    "@types/node": "^22.0.0",
+    "ajv": "^8.20.0",
+    "esbuild": "^0.28.0",
+    "sentences": "^0.1.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.9"
+  },
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./workspace-kinds": "./workspace-kinds.json"
+  }
+}

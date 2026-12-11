@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kinds": [
+    {
+      "name": "forge-governance",
+      "description": "a directory holding an azure-devops-warden governance policy (governance.yml or governance.ts), which keeps an Azure DevOps organization and its projects in declared state",
+      "precedence": 200,
+      "probe": { "anyFile": ["governance.yml", "governance.ts"] },
+      "outputs": ["repos", "teams"],
+      "memberFile": { "path": "governance.yml", "schema": "schemas/governance.schema.json" },
+      "graph": { "reader": "dist/graph-reader.mjs", "config": { "dir": "{dir}", "file": "governance.yml" } },
+      "drift": { "reader": "dist/drift-reader.mjs", "config": { "dir": "{dir}", "file": "governance.yml", "tokenEnv": "AZDO_TOKEN", "orgEnv": "AZDO_ORG", "auth": "bearer" } }
+    }
+  ]
+}

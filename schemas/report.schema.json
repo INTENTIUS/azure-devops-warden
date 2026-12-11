@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/INTENTIUS/azure-devops-warden/schemas/report.schema.json",
+  "title": "azure-devops-warden report",
+  "description": "The output of `azure-devops-warden report --format json`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "organization", "notDeclared", "held", "warnings", "policyErrors", "failures", "notHeld", "notHeldStatement"],
+  "properties": {
+    "version": { "const": 1 },
+    "organization": { "type": "string" },
+    "notDeclared": { "type": "array", "items": { "type": "string" } },
+    "held": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "cycle", "declared", "matching", "drifted", "preview", "previewAreas"],
+        "properties": {
+          "scope": { "type": "string" },
+          "cycle": { "type": "string" },
+          "declared": { "type": "integer", "minimum": 0 },
+          "matching": { "type": "integer", "minimum": 0 },
+          "drifted": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["create", "update", "delete"],
+            "properties": {
+              "create": { "type": "integer", "minimum": 0 },
+              "update": { "type": "integer", "minimum": 0 },
+              "delete": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "preview": { "type": "boolean" },
+          "previewAreas": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "cycle", "message"],
+        "properties": { "scope": { "type": "string" }, "cycle": { "type": "string" }, "message": { "type": "string" } }
+      }
+    },
+    "policyErrors": { "type": "array", "items": { "type": "string" } },
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "cycle", "stage", "error"],
+        "properties": {
+          "scope": { "type": "string" },
+          "cycle": { "type": "string" },
+          "stage": { "type": "string" },
+          "error": { "type": "string" }
+        }
+      }
+    },
+    "notHeld": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "setting", "page", "docs", "why"],
+        "properties": {
+          "id": { "type": "string" },
+          "setting": { "type": "string" },
+          "page": { "type": "string" },
+          "docs": { "type": "string", "format": "uri" },
+          "why": { "type": "string" }
+        }
+      }
+    },
+    "notHeldStatement": { "type": "string" }
+  }
+}
