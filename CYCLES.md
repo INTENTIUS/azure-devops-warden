@@ -70,11 +70,13 @@ A project's `repos` section is keyed by repository name. The list call documents
 
 | Field | Meaning |
 |---|---|
-| `defaultBranch` | Written as `main`, compared and sent as `refs/heads/main`. A full `refs/` name is kept as written. |
+| `defaultBranch` | Written as `main`, compared and sent as `refs/heads/main`. A full `refs/` name is kept as written. The branch must exist in the repository. |
 | `archived` | True disables the repository (`isDisabled` in the API), false enables it. The policy says `archived` for a disabled repository, as the policies of the other forges do. |
 | `previously` | The former name; a rename is one update whose first field is `name`. |
 
 A declared repository that does not exist is created, with a second request to set `defaultBranch` or `archived` when the policy gives one. A repository the policy does not name is in no change, and `owned` does not alter that.
+
+The service sets a default branch only to a branch the repository has. A repository with no commits has no branch. For it the change fails with the service's `TF401020` message naming the ref, and the run exits 3. A repository created by the warden is empty, so a `defaultBranch` declared on it fails the same way until the branch is pushed. A later run then sets it. `archived` on a new repository is written on its own and is not lost to that failure.
 
 When the project does not exist under its declared name, a dry run reads it under `previously`; a project with `create: true` is read as having no repositories; any other missing project is reported. In an apply the `projects` cycle runs first, so a created or renamed project is there when this cycle runs.
 
@@ -128,7 +130,7 @@ A policy configuration has no name, and the warden keeps no state, so each decla
 | status check | type, scope, `genre/name` (a null genre counts as empty) | path filters |
 | required reviewers | type, scope | path filters, then the sorted reviewer set |
 
-The scope part starts with the repository id or `*` for the whole project. Then come `refName` taken exactly, since branch names are case sensitive, and `matchKind` in lower case. The default-branch form has no repository and no `refName`, and a repository policy's scope has no `refName` either. Path filters stay an ordered list. Filters apply left to right and a `!` entry excludes what came before, so they are compared in order and never sorted. Pipelines and reviewers are named in the policy and resolved to ids before matching, while a build policy's `displayName` and a reviewer policy's `message` are ordinary fields.
+The scope part starts with the repository id or `*` for the whole project. Then come `refName` taken exactly, since branch names are case sensitive, and `matchKind` in lower case. The default-branch form has no repository and no `refName` in the key, and a repository policy's scope has no `refName` either. Path filters stay an ordered list. Filters apply left to right and a `!` entry excludes what came before, so they are compared in order and never sorted. Pipelines and reviewers are named in the policy and resolved to ids before matching, while a build policy's `displayName` and a reviewer policy's `message` are ordinary fields.
 
 One declared entry and one live configuration on a base key match, and any other difference between them, path filters and reviewers included, is an update. When either side holds more than one entry on a base key, the group is split on the discriminators in order, and entries still tied are duplicates. So any edit to the only reviewer policy on a branch is an update. Changing the paths of one policy inside a group of several is a delete and a create, and without `owned` the old configuration stays and keeps enforcing; the plan warns about it. When a match needed a discriminator and leads to an update, the plan names the discriminator it used.
 
@@ -153,7 +155,7 @@ In that string `<branch>` is the `refName` for `exact`, the `refName` followed b
 
 ### Fields
 
-Every entry takes `type`, `isEnabled` and `isBlocking`. A branch policy also takes `refName`, where `main` is sent as `refs/heads/main` and a name starting with `refs/` is kept, and `matchKind`. That is `exact` (the default), `prefix`, or `defaultBranch` with no `refName`, which is allowed on the project only. `matchKind` goes out in lower case, as the reference's samples send it, and the service's `Exact` matches a declared `exact`. A create sends `isEnabled` and `isBlocking` as true when the policy leaves them out; otherwise both are compared only when declared, like any other field.
+Every entry takes `type`, `isEnabled` and `isBlocking`. A branch policy also takes `refName`, where `main` is sent as `refs/heads/main` and a name starting with `refs/` is kept, and `matchKind`. That is `exact` (the default), `prefix`, or `defaultBranch` with no `refName`, which is allowed on the project only. The service refuses a branch scope that lacks the `refName` property (`TF402457`), so a default-branch scope is sent with `refName: null` and reads back as `DefaultBranch` with a null `refName`. `matchKind` goes out in lower case, as the reference's samples send it, and the service's `Exact` matches a declared `exact`. A create sends `isEnabled` and `isBlocking` as true when the policy leaves them out; otherwise both are compared only when declared, like any other field.
 
 | Type | Fields (API setting in brackets where the name differs) |
 |---|---|
@@ -238,7 +240,7 @@ A project's `serviceConnections` section is keyed by connection name. The cycle 
 
 | Field | Meaning |
 |---|---|
-| `type`, `url`, `description` | As the API names them. |
+| `type`, `url`, `description` | As the API names them. The service keeps the description on each project reference, so every write sends it there. |
 | `authorization.scheme`, `authorization.parameters` | The scheme and its non-secret parameters. |
 | `data` | The type-specific settings, such as `subscriptionId`. |
 | `secretParameters` | The names of the authorization parameters that hold a secret, read from the environment only when the connection is created. |
@@ -261,9 +263,9 @@ A project's `variableGroups` section is keyed by group name. Reads go to the pro
 
 | Field | Meaning |
 |---|---|
-| `description` | Compared and written in full. |
+| `description` | Compared and written in full. The service keeps it on each project reference, so every write sends it there. |
 | `variables` | A map of variable name to `value`, `secret`, `isReadOnly` and `rotate`. Declaring `variables` manages the group's variables; leaving it out leaves every variable alone. |
-| `sharedWith` | The other projects the group is shared with, by name, kept in `variableGroupProjectReferences`. The declaring project always holds it. |
+| `sharedWith` | The other projects the group is shared with, by name, kept in `variableGroupProjectReferences`. The declaring project always holds it. The list returns those references as null, so a group that declares `sharedWith` is read again by id. |
 | `previously` | The former name; a rename is one update whose first field is `name`. |
 
 A variable has the type `variable` and the key `<group>/<variable>`.

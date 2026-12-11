@@ -29,8 +29,9 @@ export class UnsupportedOrganizationError extends ConnectionFlagError {
 }
 
 /**
- * The service turned the identity away: a 401, a 403, or a 203 carrying a
- * sign-in page. The message names the organization. Exit 3.
+ * The service turned the identity away: a 401, a 403, a 203 carrying a
+ * sign-in page, or a redirect to the sign-in page. The message names the
+ * organization. Exit 3.
  */
 export class AzureDevOpsAuthError extends Error {
   readonly exitCode = 3 as const;

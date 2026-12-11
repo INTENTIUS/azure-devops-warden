@@ -96,7 +96,7 @@ A blocked cycle writes nothing in that scope, prints `blocked by a guardrail, no
 | 0 | The run finished. A dry run that found drift exits 0. |
 | 1 | A guardrail blocked a cycle's apply. This takes precedence over code 3. |
 | 2 | Bad arguments or a bad policy: a missing or unknown flag, a variable that is not set, an organization URL outside Azure DevOps Services, an unknown cycle name, no policy file, or a policy that does not validate. Nothing was sent. |
-| 3 | A cycle errored in some scope, a change failed, the identity was refused (HTTP 401, 403 or a sign-in page), or the request budget ran out before the run finished. The message for a spent budget names `--request-budget`. |
+| 3 | A cycle errored in some scope, a change failed, the identity was refused (HTTP 401, 403, or a sign-in page or a redirect to it), or the request budget ran out before the run finished. The message for a spent budget names `--request-budget`. |
 
 ## repos
 

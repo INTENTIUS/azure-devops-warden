@@ -14,6 +14,12 @@
  * settings keep the keys they were written with. The type ids are the ones
  * the reference's samples use; the warden reads them from the list.
  *
+ * A branch policy's scope entry must carry `refName`, null for a
+ * default-branch scope: the service refuses one without the property with a
+ * 400 (TF402457) and reads a default-branch scope back as
+ * `{ refName: null, matchKind: "DefaultBranch", repositoryId: null }`. The
+ * repository-wide types (the ones in `REPOSITORY_TYPES`) take no branch.
+ *
  * Seed shape: `projects: { Name: { policies: [{ type: "Build", settings: { ... },
  * scope: [{ repo?: "api", refName?, matchKind? }], isEnabled?, isBlocking?,
  * isEnterpriseManaged?, isDeleted? }] } }`, the type by display name and the
@@ -37,16 +43,23 @@ export const POLICY_TYPES = [
   { id: "db2b9b4c-180d-4529-9701-01541d19f36b", displayName: "Reserved names restriction", description: "Restricts the names of files and folders that can be pushed." },
 ];
 
+/** Types scoped to a repository rather than a branch: their scope entry needs no `refName`. */
+const REPOSITORY_TYPES = new Set(["Git repository settings", "File size restriction", "Path Length restriction", "Reserved names restriction"]);
+const isBranchType = (t) => t !== undefined && !REPOSITORY_TYPES.has(t.displayName);
+
+const MISSING_REF_NAME = "TF402457: The settings for this policy are not correctly formatted. Error: Required property 'RefName' not found in JSON.";
+
 const MATCH_KINDS = { exact: "Exact", prefix: "Prefix", defaultbranch: "DefaultBranch" };
 
 const typeByName = (name) => POLICY_TYPES.find((t) => t.displayName.toLowerCase() === String(name).toLowerCase());
 const typeById = (id) => POLICY_TYPES.find((t) => t.id === id);
 
-function normaliseScope(scope) {
+function normaliseScope(scope, branch = false) {
   return scope.map((s) => {
     const out = { ...s };
     if (typeof s.matchKind === "string") out.matchKind = MATCH_KINDS[s.matchKind.toLowerCase()] ?? s.matchKind;
     if (!("repositoryId" in out)) out.repositoryId = null;
+    if (branch && !("refName" in out)) out.refName = null;
     return out;
   });
 }
@@ -87,6 +100,7 @@ function accept(org, body, into) {
   if (!Array.isArray(settings.scope) || settings.scope.length === 0) return badRequest("A policy configuration needs settings.scope.");
   for (const s of settings.scope) {
     if (s.repositoryId && ![...org.repos.values()].some((r) => r.id === s.repositoryId)) return badRequest(`The repository ${s.repositoryId} does not exist.`);
+    if (isBranchType(typeById(typeId)) && (s === null || typeof s !== "object" || !("refName" in s))) return badRequest(MISSING_REF_NAME);
   }
   settings.scope = normaliseScope(settings.scope);
   Object.assign(into, {
@@ -116,7 +130,7 @@ function create(org, project, ctx, c) {
     isBlocking: c.isBlocking ?? true,
     isDeleted: c.isDeleted ?? false,
     isEnterpriseManaged: c.isEnterpriseManaged === true,
-    settings: { ...(c.settings ?? {}), scope: normaliseScope(seedScope(org, project, c.scope)) },
+    settings: { ...(c.settings ?? {}), scope: normaliseScope(seedScope(org, project, c.scope), isBranchType(typeByName(c.type))) },
     revision: 1,
     createdDate: ctx.now(),
   };

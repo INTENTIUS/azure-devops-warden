@@ -24,6 +24,13 @@
  * A group whose `type` is not `Vsts` (a Key Vault link, which the 7.1
  * reference does not document) is read and reported as a warning, and is
  * never written or deleted.
+ *
+ * Descriptions and sharing. The service keeps a group's description on each
+ * entry of `variableGroupProjectReferences` and ignores the top-level
+ * `description` of a write; a project-scoped read reports the description of
+ * that project's reference. Every write therefore puts the description on
+ * each reference it sends. The list returns the references as null, so a
+ * group whose `sharedWith` the policy declares is read again by id.
  */
 
 import type { ChangeSetEntry, FieldChange, RateBudget } from "@intentius/chant/reconcile";
@@ -78,7 +85,7 @@ export function secretEnvName(group: string, variable: string): string {
 const lower = (s: string): string => s.toLowerCase();
 const byLower = (a: string, b: string): number => (lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0);
 
-function sharedNames(scope: { project: string; previously?: string }, refs: ApiVariableGroupRef[] | undefined): string[] {
+function sharedNames(scope: { project: string; previously?: string }, refs: ApiVariableGroupRef[] | null | undefined): string[] {
   const own = new Set([lower(scope.project), ...(scope.previously === undefined ? [] : [lower(scope.previously)])]);
   const names = (refs ?? []).map((r) => r.projectReference?.name).filter((n): n is string => typeof n === "string" && !own.has(lower(n)));
   return [...new Set(names)].sort(byLower);
@@ -183,12 +190,14 @@ export const variableGroupsCycle = defineCycle({
 
   async fetchLive({ client, scope, budget }): Promise<Map<string, LiveGroup>> {
     let groups: ApiVariableGroup[];
+    let from = scope.project;
     try {
       groups = await listVariableGroups(client, scope.project, budget);
     } catch (err) {
       if (!isNotFound(err)) throw err;
       if (scope.previously !== undefined) {
         try {
+          from = scope.previously;
           groups = await listVariableGroups(client, scope.previously, budget);
         } catch (err2) {
           if (!isNotFound(err2)) throw err2;
@@ -200,7 +209,15 @@ export const variableGroupsCycle = defineCycle({
         throw new AzureDevOpsApiError(`project '${scope.project}' was not found in organization '${client.organization}'`, 404, "GET", "_apis/distributedtask/variablegroups");
       }
     }
-    return new Map(groups.map((g) => [g.name, toLive(scope, g)]));
+    // The list carries no project references (they come back null), so a group whose sharing the policy
+    // declares is read again by id, which carries them.
+    const sharing = new Set(
+      Object.entries(scope.config.variableGroups ?? {})
+        .filter(([, g]) => g.sharedWith !== undefined)
+        .flatMap(([n, g]) => [lower(n), ...(g.previously === undefined ? [] : [lower(g.previously)])]),
+    );
+    const read = await withReferences(client, from, groups, (g) => sharing.has(lower(g.name)), budget);
+    return new Map(read.map((g) => [g.name, toLive(scope, g)]));
   },
 
   diff(desired, live, ctx) {
@@ -270,7 +287,8 @@ export const variableGroupsCycle = defineCycle({
   async dump({ client, scope, budget }) {
     const out: Record<string, VariableGroupConfig> = {};
     const notes: string[] = [];
-    for (const api of await listVariableGroups(client, scope.project, budget)) {
+    const groups = await listVariableGroups(client, scope.project, budget);
+    for (const api of await withReferences(client, scope.project, groups, (g) => (g.type ?? "Vsts") === "Vsts", budget)) {
       const g = toLive(scope, api);
       if (!g.managed) {
         notes.push(`variable group ${g.name} has type '${g.type}' (a Key Vault link or another provider); the warden does not reconcile it`);
@@ -291,6 +309,24 @@ export const variableGroupsCycle = defineCycle({
     return { config: Object.keys(out).length === 0 ? {} : { variableGroups: out }, notes };
   },
 });
+
+/**
+ * The groups of a list, each one `wanted` picks read again by id when the
+ * list left out its project references, as the service's list does.
+ */
+async function withReferences(
+  client: AzureDevOpsClient,
+  project: string,
+  groups: ApiVariableGroup[],
+  wanted: (g: ApiVariableGroup) => boolean,
+  budget: RateBudget,
+): Promise<ApiVariableGroup[]> {
+  const out: ApiVariableGroup[] = [];
+  for (const g of groups) {
+    out.push(Array.isArray(g.variableGroupProjectReferences) || !wanted(g) ? g : await getVariableGroup(client, project, g.id, budget));
+  }
+  return out;
+}
 
 async function createGroup(client: AzureDevOpsClient, project: string, entry: ChangeSetEntry, budget: RateBudget): Promise<void> {
   const after = entry.after as Desired;
@@ -313,15 +349,21 @@ async function createGroup(client: AzureDevOpsClient, project: string, entry: Ch
   await withoutSecrets(secrets, () => client.send("POST", "variableGroups", VARIABLE_GROUPS_WRITE_PATH, body, budget));
 }
 
-/** The PUT body of a group read fresh, with `variables` and the references as given. */
+/**
+ * The PUT body of a group read fresh, with `variables` and the references as
+ * given. The service keeps the description on each project reference and
+ * ignores the top-level one, so each reference carries the description the
+ * group should have after the write.
+ */
 function putBody(fresh: ApiVariableGroup, name: string, description: string | undefined, variables: Record<string, ApiVariableValue>, refs: ApiVariableGroupRef[]) {
+  const text = description ?? fresh.description ?? "";
   return {
     name,
-    description: description ?? fresh.description ?? "",
+    description: text,
     type: fresh.type ?? "Vsts",
     ...(fresh.providerData === undefined ? {} : { providerData: fresh.providerData }),
     variables,
-    variableGroupProjectReferences: refs.map((r) => ({ ...r, name })),
+    variableGroupProjectReferences: refs.map((r) => ({ ...r, name, description: text })),
   };
 }
 
@@ -329,17 +371,18 @@ async function updateGroup(client: AzureDevOpsClient, project: string, entry: Ch
   const id = (entry.before as LiveGroup).id;
   const fresh = await getVariableGroup(client, project, id, budget);
   const f = new Map((entry.fields ?? []).map((x) => [x.field, x.after]));
+  const description = (f.get("description") as string | undefined) ?? fresh.description;
   let refs = fresh.variableGroupProjectReferences ?? [];
   if (f.has("sharedWith")) {
     const wanted = f.get("sharedWith") as string[];
     const ownId = await client.projectId(project, budget);
     const kept = refs.filter((r) => r.projectReference?.id === ownId || lower(r.projectReference?.name ?? "") === lower(project) || wanted.some((w) => lower(w) === lower(r.projectReference?.name ?? "")));
     const have = new Set(kept.map((r) => lower(r.projectReference?.name ?? "")));
-    if (!have.has(lower(project))) kept.push(await projectRef(client, project, fresh.name, fresh.description, budget));
-    for (const w of wanted) if (!have.has(lower(w))) kept.push(await projectRef(client, w, fresh.name, fresh.description, budget));
+    if (!have.has(lower(project))) kept.push(await projectRef(client, project, fresh.name, description, budget));
+    for (const w of wanted) if (!have.has(lower(w))) kept.push(await projectRef(client, w, fresh.name, description, budget));
     refs = kept;
   }
-  const body = putBody(fresh, (f.get("name") as string | undefined) ?? fresh.name, f.get("description") as string | undefined, { ...(fresh.variables ?? {}) }, refs);
+  const body = putBody(fresh, (f.get("name") as string | undefined) ?? fresh.name, description, { ...(fresh.variables ?? {}) }, refs);
   await client.send("PUT", "variableGroups", `${VARIABLE_GROUPS_WRITE_PATH}/${id}`, body, budget);
 }
 

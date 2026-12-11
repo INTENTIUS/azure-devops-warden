@@ -14,6 +14,10 @@ export const MOCK_API_VERSIONS = {
   projects: "7.1",
   // git/repositories/list, get, create, update, delete
   repositories: "7.1",
+  // git/pushes/create
+  pushes: "7.1",
+  // git/refs/update-refs
+  refs: "7.1",
   // operations/operations/get
   operations: "7.1",
   // build/general-settings/get, update

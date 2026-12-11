@@ -208,7 +208,7 @@ describe("the client against the mock", () => {
 
   it("drift: seed, apply, change behind the client's back, read, apply, read", async () => {
     const { c } = client();
-    const want = "refs/heads/release";
+    const want = "refs/heads/trunk";
     const target = await repo(c, "Platform", "api");
 
     // apply

@@ -179,7 +179,7 @@ A repository is keyed by its name under the project's `repos` and takes these fi
 | Field | Type | Meaning |
 |---|---|---|
 | `previously` | string | The repository's former name. |
-| `defaultBranch` | string | The default branch, as `main` or `refs/heads/main`. It is sent as `refs/heads/main`. |
+| `defaultBranch` | string | The default branch, as `main` or `refs/heads/main`. It is sent as `refs/heads/main`. The branch must exist in the repository. |
 | `archived` | boolean | True disables the repository (`isDisabled` in the API). It stays, and no one can read or push to it. |
 | `branchPolicies` | list | Branch policies on this repository alone. |
 | `repoPolicies` | list | Repository policies on this repository alone. |

@@ -95,7 +95,10 @@ describe("repos cycle", () => {
       await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
       const w = client.writes();
       expect(w[0]).toMatchObject({ method: "POST", path: LIST, body: { name: "docs", project: { id: PID } } });
-      expect(w[1]).toMatchObject({ method: "PATCH", path: `${LIST}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`, body: { defaultBranch: "refs/heads/main", isDisabled: true } });
+      // `archived` goes first and alone: the service refuses a default branch a new repository does not have.
+      expect(w[1]).toMatchObject({ method: "PATCH", path: `${LIST}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`, body: { isDisabled: true } });
+      expect(w[2]).toMatchObject({ method: "PATCH", path: `${LIST}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`, body: { defaultBranch: "refs/heads/main" } });
+      expect(w).toHaveLength(3);
     });
 
     it("a create with no fields to set sends one request", async () => {

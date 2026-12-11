@@ -739,6 +739,12 @@ function putSetting(settings: Obj, key: string, value: unknown): void {
   settings[existing ?? key] = value;
 }
 
+/** A branch scope read back without `refName` gets it as null, since the service refuses a scope entry without it. */
+function withRefName(scope: unknown): unknown {
+  if (!Array.isArray(scope)) return scope;
+  return scope.map((s: unknown) => (s !== null && typeof s === "object" && !("refName" in s) ? { ...(s as Obj), refName: null } : s));
+}
+
 export async function applyPolicy(spec: PolicyCycleSpec, ctx: CycleContext<"project">, entry: ChangeSetEntry): Promise<void> {
   const { client, scope, budget } = ctx;
   const base = projectPath(scope.project, "_apis/policy/configurations");
@@ -751,6 +757,7 @@ export async function applyPolicy(spec: PolicyCycleSpec, ctx: CycleContext<"proj
     // The update replaces the whole configuration, so it sends every setting as it was read, with the changed fields set.
     const before = entry.before as { id: number; typeId: string; settings: Obj; isEnabled?: boolean; isBlocking?: boolean };
     const settings: Obj = { ...before.settings };
+    if (spec.branchScoped) settings.scope = withRefName(settings.scope);
     let isEnabled = before.isEnabled;
     let isBlocking = before.isBlocking;
     for (const f of entry.fields ?? []) {
@@ -769,8 +776,12 @@ export async function applyPolicy(spec: PolicyCycleSpec, ctx: CycleContext<"proj
   const repositoryId = d.repo === undefined ? null : await client.repositoryId(scope.project, d.repo, budget);
   const scopeEntry: Obj = { repositoryId };
   if (spec.branchScoped) {
-    if (d.matchKind === "defaultbranch") scopeEntry.matchKind = "defaultBranch";
-    else {
+    // The service refuses a branch scope without `refName` (TF402457, "Required property 'RefName' not found"),
+    // so a default-branch scope sends it as null.
+    if (d.matchKind === "defaultbranch") {
+      scopeEntry.refName = null;
+      scopeEntry.matchKind = "defaultBranch";
+    } else {
       scopeEntry.refName = d.refName;
       scopeEntry.matchKind = d.matchKind;
     }

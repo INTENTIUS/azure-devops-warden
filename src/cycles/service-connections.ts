@@ -11,6 +11,11 @@
  * Only the list is project-scoped in the reference; the writes address the
  * organization and the connection's id.
  *
+ * The service keeps the description on each entry of
+ * `serviceEndpointProjectReferences` and ignores the top-level `description`
+ * of a write, so every write puts the description on each reference it sends.
+ * The project-scoped list reports the description of that project's reference.
+ *
  * The API never returns a secret: a secret parameter comes back as null. The
  * cycle therefore never diffs a field the API returns as null, never sends a
  * secret in an update, and reads a secret only for a create, from the
@@ -75,6 +80,14 @@ export function secretEnvName(connection: string, parameter: string, several: bo
 function secretVariables(name: string, d: Desired): Array<{ parameter: string; variable: string }> {
   const params = [...new Set(d.secretParameters ?? [])];
   return params.map((parameter) => ({ parameter, variable: secretEnvName(name, parameter, params.length > 1) }));
+}
+
+/** A project reference with `description` on it; one the connection has none for is sent without it. */
+function withDescription(ref: ApiProjectReference, description: string | null | undefined): ApiProjectReference {
+  const out = { ...ref };
+  if (typeof description === "string") out.description = description;
+  else delete out.description;
+  return out;
 }
 
 /** The projects named in `sharedWith`, once each, without the scope's own project. */
@@ -288,6 +301,10 @@ export const serviceConnectionsCycle = defineCycle({
       const share = fields.find((f) => f.field === "sharedWith");
       const settings = fields.filter((f) => f.field !== "sharedWith");
       const path = `${ENDPOINTS}/${encodeURIComponent(before.id)}`;
+      // The service keeps a connection's description on each project reference and ignores the top-level one,
+      // so every reference a write sends carries the description that should hold after it.
+      const changed = fields.find((f) => f.field === "description");
+      const description = changed === undefined ? before.description : (changed.after as string | null | undefined);
 
       if (settings.length > 0) {
         const body: Record<string, unknown> = {
@@ -299,7 +316,7 @@ export const serviceConnectionsCycle = defineCycle({
           owner: before.owner ?? "library",
           authorization: { scheme: before.scheme, parameters: { ...before.parameters } },
           data: { ...before.data },
-          serviceEndpointProjectReferences: before.refs.map((r) => ({ ...r, name })),
+          serviceEndpointProjectReferences: before.refs.map((r) => withDescription({ ...r, name }, description)),
         };
         const auth = body.authorization as { scheme: unknown; parameters: Record<string, unknown> };
         const data = body.data as Record<string, unknown>;
@@ -319,7 +336,7 @@ export const serviceConnectionsCycle = defineCycle({
         const added = want.filter((n) => !have.has(lower(n)));
         if (added.length > 0) {
           const refs: ApiProjectReference[] = [];
-          for (const project of added) refs.push({ name, projectReference: { id: await client.projectId(project, budget), name: project } });
+          for (const project of added) refs.push(withDescription({ name, projectReference: { id: await client.projectId(project, budget), name: project } }, description));
           await client.send("PATCH", "serviceEndpoints", path, refs, budget);
         }
         for (const p of before.sharedWith.filter((p) => !wantSet.has(lower(p.name)))) {

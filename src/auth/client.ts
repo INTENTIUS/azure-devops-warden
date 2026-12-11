@@ -14,9 +14,13 @@
  *   without `Retry-After` slows the next request by one second.
  * - A 5xx or a network error is retried with backoff a bounded number of
  *   times. POST is not retried, since a repeated create is not safe.
- * - A 401, a 403, or a 203 carrying a sign-in page is an `AzureDevOpsAuthError`
- *   naming the organization. After a 401 or a sign-in page the client sends
- *   nothing more and repeats that error, so a run reports it once.
+ * - A 401, a 403, a 203 carrying a sign-in page, or a redirect (3xx) whose
+ *   `Location` is the sign-in page (a `_signin` path) is an
+ *   `AzureDevOpsAuthError` naming the organization. The client asks for a 401
+ *   with `X-TFS-FedAuthRedirect: Suppress`, but a token the service cannot
+ *   read can still be redirected (302) or answered with the page (203). After
+ *   a 401 or a sign-in answer the client sends nothing more and repeats that
+ *   error, so a run reports it once.
  * - The token never appears in an error message: messages carry the method
  *   and the path without its query string, and any echo of the token in a
  *   response body is redacted.
@@ -162,7 +166,8 @@ export function createClient(opts: ClientOptions): AzureDevOpsClient {
   }
 
   function authError(status: number, method: string, display: string): AzureDevOpsAuthError {
-    const what = status === 203 ? "a sign-in page (HTTP 203)" : `HTTP ${status}`;
+    const what =
+      status === 203 ? "a sign-in page (HTTP 203)" : status >= 300 && status < 400 ? `a redirect to its sign-in page (HTTP ${status})` : `HTTP ${status}`;
     return new AzureDevOpsAuthError(
       `Azure DevOps organization '${org}' answered ${method} ${display} with ${what}: the identity is missing, expired or lacks access. ` +
         "Check that the token is current and that the identity is added to the organization with an access level and the permissions this run needs.",
@@ -271,6 +276,12 @@ export function createClient(opts: ClientOptions): AzureDevOpsClient {
           method,
           display,
         );
+      }
+
+      if (res.status >= 300 && res.status < 400 && isSignInRedirect(res.headers)) {
+        await drain(res);
+        latched = authError(res.status, method, display);
+        throw latched;
       }
 
       if (res.status >= 300) {
@@ -396,6 +407,17 @@ export function retryAfterMs(h: Headers, now: number): number | undefined {
 function isSignInPage(h: Headers, text: string): boolean {
   const type = h.get("content-type") ?? "";
   return /text\/html/i.test(type) || /^\s*(<!doctype html|<html)/i.test(text);
+}
+
+/** A redirect whose `Location` is the service's sign-in page, such as `https://app.vssps.visualstudio.com/_signin?...`. */
+function isSignInRedirect(h: Headers): boolean {
+  const location = h.get("location");
+  if (location === null || location === "") return false;
+  try {
+    return /\/_signin(\/|$)/i.test(new URL(location, "https://dev.azure.com").pathname);
+  } catch {
+    return /\/_signin/i.test(location);
+  }
 }
 
 async function drain(res: Response): Promise<void> {
