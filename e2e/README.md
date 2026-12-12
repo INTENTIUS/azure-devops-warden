@@ -108,12 +108,14 @@ Each is an assertion in the suite. The first run against a real organization set
 - Policy types are found in `policy/types` by display name.
 - A default-branch policy scope needs `refName: null`. Without the property the service refuses the configuration (`TF402457`). It stores the match kind as `DefaultBranch`.
 - A check's `timeout` is stored as declared.
+- A merge strategy configuration stores only the merge types that are allowed. One written as `false` is read back unset, and the warden reads that as `false`.
 - Variable groups and service connections keep their description on each project reference. A top-level `description` in a write does not change it. The variable group list returns the references as null, and a read by id carries them.
 - The variable group PUT the warden sends, with a null secret, leaves the variable secret. The service never returns the value, so only that is read back.
 - A variable group with no variable is refused.
 - The service answers all five `resourceType` values of pipeline permissions.
 - A default branch must exist. On an empty repository the service refuses it with a 404 naming the ref (`TF401020`), and the CLI exits 3. On a branch that exists it is set.
 - An organization-level setting can hold a project's pipeline setting, so the pipeline settings scenario uses one the project lets change.
+- A read can return the old values for a second or two after a write. The live suite waits three seconds after each write, and the warden checks a pipeline settings write against the settings the write answers with.
 - The environment delete route removes the environment.
 - A bad token is sent to sign in: a redirect (302) to the `_signin` page, or a 203 with the sign-in page. With redirects suppressed it gets a 401. The CLI exits 3 naming the organization.
 

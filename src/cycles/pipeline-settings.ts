@@ -59,23 +59,27 @@ export const pipelineSettingsCycle = defineCycle({
   },
 
   /**
-   * One PATCH with the changed fields only, then one GET to check the
-   * result. Throws when the write is refused or when a declared field still
+   * One PATCH with the changed fields only, checked against the settings the
+   * PATCH answers with. A read straight after a write can still return the old
+   * values for a moment, so a GET is used only when the answer carries no
+   * settings. Throws when the write is refused or when a declared field still
    * differs afterwards; the runner records either as a failed change.
    */
   async apply({ client, scope, budget }, entry) {
     const fields = entry.fields ?? [];
     const body = Object.fromEntries(fields.map((f) => [f.field, f.after]));
     const path = projectApi(scope, PATH);
+    let answered: unknown;
     try {
-      await client.send("PATCH", "buildGeneralSettings", path, body, budget);
+      answered = await client.send("PATCH", "buildGeneralSettings", path, body, budget);
     } catch (err) {
       if (err instanceof AzureDevOpsApiError && err.status !== undefined && REFUSED.has(err.status)) {
         throw new Error(`${err.message}; the service refused the change, and ${ORG_HINT}`);
       }
       throw err;
     }
-    const after = await client.get<LivePipelineSettings>("buildGeneralSettings", path, budget);
+    const echoed = typeof answered === "object" && answered !== null && fields.every((f) => f.field in (answered as object));
+    const after = echoed ? (answered as LivePipelineSettings) : await client.get<LivePipelineSettings>("buildGeneralSettings", path, budget);
     const held = declaredFieldChanges(entry.after as object, after);
     if (held.length > 0) {
       const names = held.map((f) => `${f.field} is ${JSON.stringify(f.before)}, not ${JSON.stringify(f.after)}`).join("; ");

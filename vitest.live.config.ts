@@ -5,7 +5,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["e2e/live/**/*.e2e.test.ts"],
-    testTimeout: 60_000,
-    hookTimeout: 90_000,
+    // Each write is followed by a pause for the service's read lag.
+    testTimeout: 300_000,
+    hookTimeout: 300_000,
   },
 });

@@ -170,7 +170,7 @@ Every entry takes `type`, `isEnabled` and `isBlocking`. A branch policy also tak
 | `path-length` | `maxPathLength` |
 | `reserved-names` | none |
 
-The load refuses with exit code 2 a field that belongs to another type, an entry without `type`, a `build-validation` without `pipeline`, a `required-reviewers` without `reviewers` and a `status-check` without `statusName`. Settings keys are read without regard to case, since the reference's samples spell some two ways (`maximumGitBlobSizeInBytes` and `MaximumGitBlobSizeInBytes`), and an update keeps the spelling the service returned.
+The load refuses with exit code 2 a field that belongs to another type, an entry without `type`, a `build-validation` without `pipeline`, a `required-reviewers` without `reviewers` and a `status-check` without `statusName`. Settings keys are read without regard to case, since the reference's samples spell some two ways (`maximumGitBlobSizeInBytes` and `MaximumGitBlobSizeInBytes`), and an update keeps the spelling the service returned. The service stores only the merge types a `merge-strategy` allows, so a field declared `false` matches one the service left out.
 
 ### Names and ids
 
