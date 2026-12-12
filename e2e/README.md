@@ -108,6 +108,7 @@ Each is an assertion in the suite. The first run against a real organization set
 - Policy types are found in `policy/types` by display name.
 - A default-branch policy scope needs `refName: null`. Without the property the service refuses the configuration (`TF402457`). It stores the match kind as `DefaultBranch`.
 - A check's `timeout` is stored as declared.
+- A merge strategy configuration stores only the merge types that are allowed. One written as `false` is read back unset, and the warden reads that as `false`.
 - Variable groups and service connections keep their description on each project reference. A top-level `description` in a write does not change it. The variable group list returns the references as null, and a read by id carries them.
 - The variable group PUT the warden sends, with a null secret, leaves the variable secret. The service never returns the value, so only that is read back.
 - A variable group with no variable is refused.

@@ -692,6 +692,8 @@ function compareFields(r: Ready, l: LivePolicy, live: LivePolicies): FieldChange
       continue;
     }
     const before = field === "pathFilters" ? l.pathFilters : lv[field];
+    // The service does not store a merge type that is switched off, so one read back as unset is false.
+    if (l.type === "merge-strategy" && after === false && before === undefined) continue;
     if (!deepEqual(before, after)) out.push({ field, before: lv[field], after });
   }
   return out;

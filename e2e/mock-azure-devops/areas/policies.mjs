@@ -103,6 +103,10 @@ function accept(org, body, into) {
     if (isBranchType(typeById(typeId)) && (s === null || typeof s !== "object" || !("refName" in s))) return badRequest(MISSING_REF_NAME);
   }
   settings.scope = normaliseScope(settings.scope);
+  // The service keeps only the merge types that are allowed: a false one is not stored.
+  if (typeById(typeId).displayName === "Require a merge strategy") {
+    for (const k of Object.keys(settings)) if (settings[k] === false) delete settings[k];
+  }
   Object.assign(into, {
     typeId,
     isEnabled: b.isEnabled ?? true,
