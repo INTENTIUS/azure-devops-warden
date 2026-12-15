@@ -9,6 +9,7 @@ A cycle reconciles one section of the policy in one kind of scope. `reconcile` r
 | `projects` | org | `org-unit` | `GET` and `POST _apis/projects`, `PATCH _apis/projects/{id}`, `GET _apis/operations/{id}` | `7.1` | no | none | `azuredevops_project` |
 | `repos` | project | `org-unit` | `GET` and `POST {project}/_apis/git/repositories`, `PATCH` and `GET {project}/_apis/git/repositories/{id}`, `POST {project}/_apis/git/repositories/{id}/pushes`, `GET _apis/projects` | `7.1` | no | none | `azuredevops_git_repository` |
 | `pipeline-settings` | project | `policy-guardrail` | `GET` and `PATCH {project}/_apis/build/generalsettings` | `7.1` | no | none | `azuredevops_project_pipeline_settings` |
+| `pipelines` | project | `org-unit` | `GET` and `POST {project}/_apis/build/definitions`, `GET`, `PUT` and `DELETE {project}/_apis/build/definitions/{id}`, `GET {project}/_apis/git/repositories` | `7.1` | no | `pipeline` | `azuredevops_build_definition` |
 | `branch-policies` | project | `policy-guardrail` | `GET` and `POST {project}/_apis/policy/configurations`, `PUT` and `DELETE {project}/_apis/policy/configurations/{id}`, `GET {project}/_apis/policy/types`, `GET {project}/_apis/git/repositories`, `GET {project}/_apis/build/definitions`, `GET _apis/identities` on `vssps.dev.azure.com` | `7.1` | no | `branch-policy` | `azuredevops_branch_policy_min_reviewers`, `azuredevops_branch_policy_build_validation`, `azuredevops_branch_policy_auto_reviewers`, `azuredevops_branch_policy_comment_resolution`, `azuredevops_branch_policy_work_item_linking`, `azuredevops_branch_policy_merge_types`, `azuredevops_branch_policy_status_check` |
 | `repo-policies` | project | `policy-guardrail` | `GET` and `POST {project}/_apis/policy/configurations`, `PUT` and `DELETE {project}/_apis/policy/configurations/{id}`, `GET {project}/_apis/policy/types`, `GET {project}/_apis/git/repositories` | `7.1` | no | `repo-policy` | `azuredevops_repository_policy_case_enforcement`, `azuredevops_repository_policy_max_file_size`, `azuredevops_repository_policy_max_path_length`, `azuredevops_repository_policy_reserved_names` |
 | `environments` | project | `policy-guardrail` | `GET` and `POST {project}/_apis/distributedtask/environments`, `PATCH` and `DELETE {project}/_apis/distributedtask/environments/{id}`, `GET _apis/identities` on `vssps.dev.azure.com`; checks: `GET` and `POST {project}/_apis/pipelines/checks/configurations`, `PATCH` and `DELETE {project}/_apis/pipelines/checks/configurations/{id}` | `7.1`; checks `7.1-preview.1` | yes, for checks | `environment`, `environment-check` | `azuredevops_environment`, `azuredevops_check_approval`, `azuredevops_check_business_hours`; under `tasks`: `azuredevops_check_branch_control`, `azuredevops_check_exclusive_lock`, `azuredevops_check_required_template` |
@@ -30,7 +31,7 @@ Omission is how the policy says "leave this alone". A scope without the section 
 
 Objects are keyed by the names the policy uses, matched without regard to case as the service matches them. Where the API addresses an object by a GUID or a number, the cycle looks the id up on read and carries it to the write. No id is ever compared or printed.
 
-A project, repository, service connection or variable group whose `previously` names a live object, while no live object has the declared name, is planned as one update whose first field is `name`. That rename is never a delete and a create, and it does not count against the removal cap.
+A project, repository, pipeline, service connection or variable group whose `previously` names a live object, while no live object has the declared name, is planned as one update whose first field is `name`. That rename is never a delete and a create, and it does not count against the removal cap.
 
 A delete is planned only for a type that appears in both the organization's `owned` list and the cycle's own column of the table. Any other delete is dropped before the plan is printed.
 
@@ -117,6 +118,43 @@ For each declared project a run sends one `GET` and compares the declared fields
 
 An organization can enforce some of these settings. The warden reports such a setting as the service returns it, so a declared value that the organization overrides shows up as a difference on every run until the organization setting or the policy changes.
 
+## pipelines
+
+A project's `pipelines` section declares its YAML pipelines, which the REST API calls build definitions. The cycle holds the definition and the fields in the table below. What the YAML file says is not the cycle's to write.
+
+```yaml
+pipelines:
+  api-ci:
+    folder: \ci
+    repository: api
+    branch: main
+    yamlPath: /azure-pipelines.yml
+```
+
+| Field | Meaning |
+|---|---|
+| `folder` | The folder the pipeline sits in, such as `\ci`. `\` is the top folder, and `ci`, `\ci` and `\ci\` are the same folder. |
+| `repository` | The Azure Repos Git repository of the same project that the pipeline reads, by name. |
+| `branch` | The branch the pipeline reads by default, as `main` or `refs/heads/main`. It is compared and sent as `refs/heads/main`. |
+| `yamlPath` | The path of the YAML file in the repository. `azure-pipelines.yml` and `/azure-pipelines.yml` are the same path. |
+| `previously` | The former name, or `\folder\name`; a rename is one update whose first field is `name`. |
+
+The section is keyed by pipeline name. Two pipelines in different folders can share a name, so a key may also be `\folder\name`, which fixes the folder; a `folder` field that names another folder is then an error. A plain key that matches several pipelines is an error that names one of them with its folder, unless `folder` picks one.
+
+The cycle reads `GET {project}/_apis/build/definitions?includeAllProperties=true`, which returns full definitions, and pages with the continuation token. A pipeline with process type 2 is a YAML pipeline. Any other is a classic pipeline. A classic pipeline the policy names is an error, the run exits 2, and nothing is written to it. A classic pipeline the policy does not name is never deleted, whatever `owned` holds; when `owned` lists `pipeline`, the plan says so in a warning. Drafts of a definition are left out.
+
+A declared pipeline that does not exist is created with `POST {project}/_apis/build/definitions` and `{ name, path, type: "build", quality: "definition", process: { type: 2, yamlFilename }, repository: { id, name, type: "TfsGit", defaultBranch } }`, the repository's id looked up by name. Creating one needs `repository` and `yamlPath`, and a declared pipeline without them that does not exist is an error. The create sends no queue, since a YAML pipeline names its pool in its file.
+
+An update reads the whole definition with `GET .../{id}`, changes the declared fields that differ, and sends it back with `PUT .../{id}`, carrying the revision it read, as the reference asks. Everything else in the definition, such as its triggers and variables, goes back as it was read. A rename and a move to another folder are such an update. Both keep the definition's id, and build validation policies and pipeline permissions hold that id, so neither needs a change after a rename.
+
+With `pipeline` in the organization's `owned` list, a YAML pipeline the policy leaves out is removed with `DELETE .../{id}`, and its builds go with it.
+
+The cycle runs after `repos`, so a repository created in the same apply is there when a pipeline on it is created, and before `branch-policies` and `pipeline-permissions`, which turn pipeline names into definition ids. In a dry run, those two cycles read a pipeline this cycle is about to rename under its current name, and one it is about to create gives a warning in place of an error. An apply finds it, so a policy that declares a new pipeline together with a build validation policy and a permission for it converges in one apply.
+
+A project that the same run renames or creates is read the way the `repos` cycle reads it.
+
+In Terraform the same definition is an `azuredevops_build_definition`, whose `repository` block takes `repo_type`, `repo_id`, `branch_name` and `yml_path`.
+
 ## branch-policies and repo-policies
 
 A project's `branchPolicies` and `repoPolicies` lists hold configurations that cover every repository in the project, and the same lists under one entry of `repos` hold configurations for that repository alone. `branch-policies` handles the seven branch policy types and `repo-policies` the four repository policy types; the Fields table below lists both sets.
@@ -197,7 +235,7 @@ Each type is found in `policy/types` by its display name:
 
 A declared type that the project's `policy/types` does not list is an error naming the type, and the other entries still reconcile.
 
-A pipeline is looked up in `GET {project}/_apis/build/definitions` by name without regard to case, or by folder and name (`\folder\name`) when two pipelines share a name. Reviewers are looked up with `GET _apis/identities?searchFilter=General` on the `vssps` host. A reviewer matches on display name, account or mail address, and a group also matches on its name without the `[scope]\` prefix. Reviewers on a live configuration that the policy does not name are shown by the display names that a single `GET _apis/identities?identityIds=...` returns. A repository is found in the project's repository list. One declared under `repos` that does not exist yet is read as having no configurations, since the `repos` cycle runs first and creates it in an apply.
+A pipeline is looked up in `GET {project}/_apis/build/definitions` by name without regard to case, or by folder and name (`\folder\name`) when two pipelines share a name. A pipeline that the project's `pipelines` section is about to create or rename is read as the `pipelines` section describes ([pipelines](#pipelines)). Reviewers are looked up with `GET _apis/identities?searchFilter=General` on the `vssps` host. A reviewer matches on display name, account or mail address, and a group also matches on its name without the `[scope]\` prefix. Reviewers on a live configuration that the policy does not name are shown by the display names that a single `GET _apis/identities?identityIds=...` returns. A repository is found in the project's repository list. One declared under `repos` that does not exist yet is read as having no configurations, since the `repos` cycle runs first and creates it in an apply.
 
 A name that matches nothing, or a pipeline or reviewer name that matches several, is an error naming it. The entry drops out of the plan and no configuration of its type in its list is deleted, while the other entries still reconcile and the run exits 2.
 
@@ -349,7 +387,7 @@ environments:
 
 The plan keys an entry `<kind>/<name>` with `resourceType` `pipeline-permission`, as in `service-connection/azure-prod`, `environment/prod`, `variable-group/app-settings`, `agent-queue/build` and `repository/api`. Its fields are `allPipelines` and `pipelines`, the names of the pipelines authorized one by one. The cycle only updates a permission and deletes nothing, so `owned: [pipeline-permission]` has no effect.
 
-Resources are looked up by name with the same reads their own cycles make. Pipelines are matched in the build definitions list the way the branch policy cycle matches them. When a pipeline name is unknown or ambiguous, that one resource is left out of the plan with an error and the run exits 2, while the rest still reconcile. In a dry run a resource that its own cycle has yet to create gives a warning, and the apply picks it up.
+Resources are looked up by name with the same reads their own cycles make. Pipelines are matched in the build definitions list the way the branch policy cycle matches them. When a pipeline name is unknown or ambiguous, that one resource is left out of the plan with an error and the run exits 2, while the rest still reconcile. A pipeline that the project's `pipelines` section declares and has yet to create gives a warning instead, and the apply authorizes it once the `pipelines` cycle has created it. In a dry run a resource that its own cycle has yet to create gives a warning, and the apply picks it up.
 
 The `resourceType` values the cycle sends, and where each was confirmed:
 

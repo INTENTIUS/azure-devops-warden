@@ -27,7 +27,8 @@
         "variable-group",
         "variable",
         "agent-pool",
-        "agent-queue"
+        "agent-queue",
+        "pipeline"
       ]
     },
     "AgentPoolConfig": {
@@ -242,6 +243,18 @@
         "pipelines": { "anyOf": [{ "enum": ["all"] }, { "type": "array", "items": { "type": "string" } }], "description": "Which pipelines may use this resource: all, or the names of exactly the pipelines that may. Absent means not managed." }
       }
     },
+    "PipelineConfig": {
+      "type": "object",
+      "description": "A YAML pipeline (a build definition), keyed by name, or by \\folder\\name when two pipelines share a name.",
+      "additionalProperties": false,
+      "properties": {
+        "previously": { "type": "string", "description": "The pipeline's former name; a rename is planned as one update" },
+        "folder": { "type": "string", "description": "The folder the pipeline sits in, such as \\ci" },
+        "repository": { "type": "string", "description": "The Azure Repos Git repository of this project the pipeline reads" },
+        "branch": { "type": "string", "description": "The branch the pipeline reads by default; main is sent as refs/heads/main" },
+        "yamlPath": { "type": "string", "description": "The path of the YAML file in the repository, such as /azure-pipelines.yml" }
+      }
+    },
     "ProjectConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -256,7 +269,8 @@
         "agentQueues": { "type": "object", "additionalProperties": { "$ref": "#/$defs/AgentQueueConfig" } },
         "serviceConnections": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ServiceConnectionConfig" } },
         "environments": { "type": "object", "additionalProperties": { "$ref": "#/$defs/EnvironmentConfig" } },
-        "variableGroups": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableGroupConfig" } }
+        "variableGroups": { "type": "object", "additionalProperties": { "$ref": "#/$defs/VariableGroupConfig" } },
+        "pipelines": { "type": "object", "additionalProperties": { "$ref": "#/$defs/PipelineConfig" } }
       }
     },
     "OrgConfig": {

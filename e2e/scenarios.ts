@@ -239,7 +239,8 @@ const envList = (t: Target) => all<Rec>(t, `${t.project}/_apis/distributedtask/e
 const queueList = (t: Target) => all<Rec>(t, `${t.project}/_apis/distributedtask/queues`, { version: V.agentQueues });
 const poolList = (t: Target) => all<Rec>(t, `_apis/distributedtask/pools`, { version: V.agentPools });
 const policyList = (t: Target) => all<Rec>(t, `${t.project}/_apis/policy/configurations`, { version: V.policyConfigurations });
-const pipelineList = (t: Target) => all<Rec>(t, `${t.project}/_apis/build/definitions`, { version: V.buildDefinitions });
+const pipelineList = (t: Target, full = false) =>
+  all<Rec>(t, `${t.project}/_apis/build/definitions`, { version: V.buildDefinitions, query: full ? { includeAllProperties: true } : {} });
 const checksOf = async (t: Target, envId: number): Promise<Rec[]> =>
   all<Rec>(t, `${t.project}/_apis/pipelines/checks/configurations`, { version: V.checkConfigurations, query: { resourceType: "environment", resourceId: String(envId), $expand: "settings" } });
 
@@ -257,9 +258,11 @@ async function getPermission(t: Target, apiType: string, id: string | number): P
  * the project must carry the run prefix, or be one the cycle never removes.
  * Throws naming the others, before anything is written.
  */
-async function assertOnlyOurs(t: Target, type: "service-connection" | "variable-group" | "environment" | "agent-queue"): Promise<void> {
+async function assertOnlyOurs(t: Target, type: "service-connection" | "variable-group" | "environment" | "agent-queue" | "pipeline"): Promise<void> {
   let foreign: string[];
-  if (type === "service-connection") foreign = (await endpointList(t)).filter((e) => !ours(t, e.name)).map((e) => e.name);
+  // A classic pipeline is never deleted, so only YAML pipelines (process type 2) count.
+  if (type === "pipeline") foreign = (await pipelineList(t, true)).filter((d) => d.process?.type === 2 && !ours(t, d.name)).map((d) => d.name);
+  else if (type === "service-connection") foreign = (await endpointList(t)).filter((e) => !ours(t, e.name)).map((e) => e.name);
   else if (type === "variable-group") foreign = (await groupList(t)).filter((g) => (g.type ?? "Vsts") === "Vsts" && !ours(t, g.name)).map((g) => g.name);
   else if (type === "environment") foreign = (await envList(t)).filter((e) => !ours(t, e.name)).map((e) => e.name);
   else {
@@ -823,6 +826,56 @@ export function defineScenarios(getTarget: () => Target): void {
     expect((await state("endpoint", endpoint.id)).all).toBe(true);
     expect((await state("queue", queue.id)).ids).toEqual([]);
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "pipeline-permissions"), "pipeline-permissions");
+  }, SCENARIO_TIMEOUT);
+
+  // Last, since its delete step keeps only the fixture pipeline the scenarios above use.
+  it("pipelines: plan, apply, drift, correction, rename, delete", async () => {
+    const t = T();
+    const first = name("yaml");
+    const second = name("yaml-renamed");
+    const fields = { repository: repoName(), branch: "main", yamlPath: "/azure-pipelines.yml" };
+    const policy = policyFor(t, { pipelines: { [first]: fields } });
+    const byName = async (n: string) => (await pipelineList(t, true)).find((d) => lowerEq(d.name, n));
+
+    const dry = await reconcile(t, policy, "dry-run", "pipelines");
+    expect(dry.code, dry.all).toBe(0);
+    expect(dry.stdout).toContain(`${scopeOf(t)} pipelines: create pipeline ${first}`);
+    expect(await byName(first)).toBeUndefined();
+
+    const applied = await reconcile(t, policy, "apply", "pipelines");
+    expect(applied.code, applied.all).toBe(0);
+    const made = (await byName(first))!;
+    expect(made.process).toMatchObject({ type: 2 });
+    expect(String(made.process.yamlFilename).replace(/^\//, "")).toBe("azure-pipelines.yml");
+    expect(made.repository).toMatchObject({ name: repoName(), defaultBranch: "refs/heads/main" });
+    expectNoChanges(t, await reconcile(t, policy, "dry-run", "pipelines"), "pipelines");
+
+    // Drift: the default branch changed behind the warden's back, with the update the reference gives (GET, change, PUT).
+    const path = `${t.project}/_apis/build/definitions/${made.id}`;
+    const current = (await ok(t, "GET", path, { version: V.buildDefinitions })).body;
+    await ok(t, "PUT", path, { version: V.buildDefinitions, body: { ...current, repository: { ...current.repository, defaultBranch: "refs/heads/drift" } } });
+    const drift = await reconcile(t, policy, "dry-run", "pipelines");
+    expect(drift.stdout).toContain(`update pipeline ${first} branch: "refs/heads/drift" -> "refs/heads/main"`);
+    expect((await reconcile(t, policy, "apply", "pipelines")).code).toBe(0);
+    expect((await byName(first))!.repository.defaultBranch).toBe("refs/heads/main");
+    expectNoChanges(t, await reconcile(t, policy, "dry-run", "pipelines"), "pipelines");
+
+    // A rename through previously keeps the definition's id.
+    const renamed = policyFor(t, { pipelines: { [second]: { previously: first, ...fields } } });
+    expect((await reconcile(t, renamed, "dry-run", "pipelines")).stdout).toContain(`update pipeline ${second} name: "${first}" -> "${second}"`);
+    const r = await reconcile(t, renamed, "apply", "pipelines");
+    expect(r.code, r.all).toBe(0);
+    expect((await byName(second))?.id).toBe(made.id);
+    expect(await byName(first)).toBeUndefined();
+    expectNoChanges(t, await reconcile(t, renamed, "dry-run", "pipelines"), "pipelines");
+
+    await assertOnlyOurs(t, "pipeline");
+    const gone = policyFor(t, { pipelines: { [pipelineName()]: {} } }, { owned: ["pipeline"] });
+    expect((await reconcile(t, gone, "dry-run", "pipelines")).stdout).toContain(`delete pipeline ${second}`);
+    const removed = await reconcile(t, gone, "apply", "pipelines", { flags: ["--allow-guardrail-override"] });
+    expect(removed.code, removed.all).toBe(0);
+    expect(await byName(second)).toBeUndefined();
+    expect(await byName(pipelineName())).toBeDefined();
   }, SCENARIO_TIMEOUT);
 }
 

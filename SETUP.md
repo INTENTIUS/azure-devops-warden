@@ -37,6 +37,7 @@ The table gives the Azure DevOps permission or role each cycle's writes need, as
 |---|---|
 | `projects` | To create a project, the collection-level **Create new projects** permission or membership of **Project Collection Administrators**. To rename one, the project-level **Rename team project** permission or **Project Administrators**. To change the description, **Edit project-level information**. |
 | `repos` | **Create repository** to create one, **Rename repository** to rename one, and **Edit policies** on the repository to change its default branch. |
+| `pipelines` | **Create build pipeline** to create a pipeline, and **Delete or edit build pipeline** to change, rename or delete one. |
 | `branch-policies`, `repo-policies` | **Edit policies** on the repository or branch, or **Project Administrators**. |
 | `environments` | The **Creator** role for environments to create one. The **Administrator** role on an environment administers, manages and uses it. The **Creator**, **Administrator** and **User** roles can manage approvals and checks. |
 | `service-connections` | The project-level **Creator** role for service connections to create one. |
@@ -56,6 +57,7 @@ The REST reference lists the OAuth scopes each endpoint accepts. A PAT is create
 | `projects` | `vso.project` (Project and team, read) | `vso.project_write` to update, `vso.project_manage` (read, write, and manage) to create |
 | `repos` | `vso.code` (Code, read), `vso.project` | `vso.code_manage` (Code, read, write, and manage) |
 | `pipeline-settings` | `vso.project` | `vso.project_write` (Project and team, read and write) |
+| `pipelines` | `vso.build` (Build, read), `vso.code` | `vso.build_execute` (Build, read and execute) |
 | `branch-policies` | `vso.code`, `vso.build` (Build, read), `vso.identity` (Identity, read) | `vso.code_write` (Code, read and write) |
 | `repo-policies` | `vso.code` | `vso.code_write` |
 | `environments` | `vso.environment_manage` (Environment, read and manage), `vso.build`, `vso.identity` | `vso.environment_manage`; for checks, `vso.build_execute` or `vso.pipelineresources_manage` (Pipeline resources, use and manage) |

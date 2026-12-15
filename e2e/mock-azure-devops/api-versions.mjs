@@ -24,7 +24,7 @@ export const MOCK_API_VERSIONS = {
   buildGeneralSettings: "7.1",
   // policy/configurations/list
   policyConfigurations: "7.1",
-  // build/definitions/list
+  // build/definitions/list, get, create, update, delete
   buildDefinitions: "7.1",
   // policy/types/list
   policyTypes: "7.1",

@@ -32,7 +32,7 @@ import { projectPath, type AzureDevOpsClient } from "../auth/client.js";
 import type { OwnedType } from "../config/types.js";
 import { listServiceEndpoints, serviceConnectionId } from "./_connections.js";
 import { environmentId, listEnvironments } from "./_environments.js";
-import { definitions, pipelineNameFor, resolvePipeline, type Definition } from "./_policies.js";
+import { definitions, pipelineNameFor, resolveDeclaredPipeline, type Definition } from "./_policies.js";
 import { defineCycle, deepEqual, isNotFound, policyFieldPath } from "./_shared.js";
 import { listVariableGroups, variableGroupId } from "./_variable-groups.js";
 import { listAgentPools } from "./agent-pools.js";
@@ -91,6 +91,8 @@ export interface LivePermission {
   wantedIds?: number[];
   /** Why a declared name did not resolve. */
   error?: string;
+  /** Declared pipelines the `pipelines` cycle has yet to create, left out of `wantedIds` until they exist. */
+  planned?: string[];
 }
 
 export interface LivePermissions {
@@ -171,12 +173,15 @@ export const pipelinePermissionsCycle = defineCycle({
       if (d.access === "all") continue;
       const ids = new Set<number>();
       const problems: string[] = [];
+      const planned: string[] = [];
       for (const name of d.access) {
-        const r = resolvePipeline(defs, name, scope.project);
+        const r = resolveDeclaredPipeline(defs, name, scope);
         if ("ok" in r) ids.add(r.ok.id);
+        else if ("planned" in r) planned.push(r.planned);
         else problems.push(r.error);
       }
       if (problems.length > 0) live.error = problems.join("; ");
+      if (planned.length > 0) live.planned = planned;
       live.wantedIds = [...ids].sort(byNumber);
     }
     return { resources, names };
@@ -197,6 +202,7 @@ export const pipelinePermissionsCycle = defineCycle({
         errors.push(`${label}: ${l.error}`);
         continue;
       }
+      for (const p of l.planned ?? []) warnings.push(`${label}: ${p}`);
       const fields: FieldChange[] = [];
       let wantAll = true;
       let wantedIds: number[] = [];

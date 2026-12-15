@@ -18,6 +18,7 @@ import { branchPoliciesCycle } from "./branch-policies.js";
 import { environmentsCycle } from "./environments.js";
 import { pipelinePermissionsCycle } from "./pipeline-permissions.js";
 import { pipelineSettingsCycle } from "./pipeline-settings.js";
+import { pipelinesCycle } from "./pipelines.js";
 import { projectsCycle } from "./projects.js";
 import { repoPoliciesCycle } from "./repo-policies.js";
 import { reposCycle } from "./repos.js";
@@ -28,6 +29,7 @@ export const CYCLE_REGISTRY: Record<string, AnyCycle> = {
   [projectsCycle.name]: projectsCycle,
   [reposCycle.name]: reposCycle,
   [pipelineSettingsCycle.name]: pipelineSettingsCycle,
+  [pipelinesCycle.name]: pipelinesCycle,
   [branchPoliciesCycle.name]: branchPoliciesCycle,
   [repoPoliciesCycle.name]: repoPoliciesCycle,
   [environmentsCycle.name]: environmentsCycle,

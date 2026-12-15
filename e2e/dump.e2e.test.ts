@@ -74,7 +74,13 @@ const SEED = {
         Platform: {
           description: "Platform services",
           repos: { api: {}, web: { defaultBranch: "refs/heads/trunk" }, legacy: { isDisabled: true, defaultBranch: "refs/heads/master" } },
-          pipelines: [{ name: "api-ci" }, { name: "deploy", path: "\\team-a" }, { name: "deploy", path: "\\team-b" }],
+          pipelines: [
+            { name: "api-ci", repo: "api", defaultBranch: "refs/heads/main", yamlFilename: "/ci/api.yml" },
+            { name: "deploy", path: "\\team-a" },
+            { name: "deploy", path: "\\team-b" },
+            { name: "nightly", path: "\\ops" },
+            { name: "old-build", classic: true },
+          ],
           pipelineSettings: { enforceJobAuthScope: true, statusBadgesArePrivate: true },
           queues: ["Self Hosted"],
           serviceEndpoints: {
@@ -188,7 +194,7 @@ describe("dump", () => {
 
   it("covers every committed cycle that has a dump", () => {
     expect(DUMPED.map((c) => c.name).sort()).toEqual(
-      ["agent-pools", "agent-queues", "branch-policies", "environments", "pipeline-permissions", "pipeline-settings", "projects", "repo-policies", "repos", "service-connections", "variable-groups"].sort(),
+      ["agent-pools", "agent-queues", "branch-policies", "environments", "pipeline-permissions", "pipeline-settings", "pipelines", "projects", "repo-policies", "repos", "service-connections", "variable-groups"].sort(),
     );
   });
 
@@ -220,6 +226,7 @@ describe("dump", () => {
     expect(text).toMatch(/^# .*project Open is public/m);
     expect(text).toMatch(/^# .*hosted agent pool Azure Pipelines/m);
     expect(text).toMatch(/^# .*check 'Exclusive Lock' is of a type the warden does not manage/m);
+    expect(text).toMatch(/^# .*classic pipeline old-build: the warden writes only YAML pipelines/m);
 
     // The written fields.
     const { config } = await loadGovernancePolicy(join(cwd, "governance.yml"));
@@ -229,6 +236,12 @@ describe("dump", () => {
     expect(config.orgs!.acme.agentPools!["Azure Pipelines"]).toBeUndefined();
     expect(p.repos!.legacy).toMatchObject({ archived: true, defaultBranch: "master" });
     expect(p.repos!.web.defaultBranch).toBe("trunk");
+    expect(p.pipelines).toEqual({
+      "api-ci": { repository: "api", branch: "main", yamlPath: "/ci/api.yml" },
+      "\\team-a\\deploy": { yamlPath: "/azure-pipelines.yml" },
+      "\\team-b\\deploy": { yamlPath: "/azure-pipelines.yml" },
+      nightly: { folder: "\\ops", yamlPath: "/azure-pipelines.yml" },
+    });
     expect(p.pipelineSettings).toMatchObject({ enforceJobAuthScope: true, statusBadgesArePrivate: true });
     expect(p.agentQueues).toEqual({ "Self Hosted": { pipelines: [] } });
     expect(p.serviceConnections!["azure-prod"]).toEqual({

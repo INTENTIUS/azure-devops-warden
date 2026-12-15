@@ -32,6 +32,7 @@ export const OWNED_TYPES = [
   "variable",
   "agent-pool",
   "agent-queue",
+  "pipeline",
 ] as const;
 
 /** One of the resource types the warden may delete when the policy owns it. */
@@ -338,6 +339,24 @@ export interface VariableGroupConfig {
   pipelines?: "all" | string[];
 }
 
+/**
+ * A YAML pipeline (a build definition), keyed by name in `ProjectConfig.pipelines`.
+ * A key may carry its folder, as `\team\deploy`, when two pipelines share a name.
+ * A missing pipeline is created; a classic pipeline is reported and never written.
+ */
+export interface PipelineConfig {
+  /** The pipeline's former name, or `\folder\name`. A rename is planned as one update. */
+  previously?: string;
+  /** The folder the pipeline sits in, such as `\ci`. `\` is the top. */
+  folder?: string;
+  /** The Azure Repos Git repository of this project the pipeline reads. Needed to create the pipeline. */
+  repository?: string;
+  /** The branch the pipeline reads by default, as `main` or `refs/heads/main`; it is sent as `refs/heads/main`. */
+  branch?: string;
+  /** The path of the YAML file in the repository, such as `/azure-pipelines.yml`. Needed to create the pipeline. */
+  yamlPath?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Repositories, projects, organizations
 // ---------------------------------------------------------------------------
@@ -387,6 +406,8 @@ export interface ProjectConfig {
   serviceConnections?: Record<string, ServiceConnectionConfig>;
   environments?: Record<string, EnvironmentConfig>;
   variableGroups?: Record<string, VariableGroupConfig>;
+  /** The project's YAML pipelines, keyed by name. */
+  pipelines?: Record<string, PipelineConfig>;
 }
 
 /** Desired state for one Azure DevOps organization, keyed by its name in `GovernanceConfig.orgs`. */

@@ -173,6 +173,7 @@ A project is keyed by its name under the organization's `projects`, and it holds
 | `serviceConnections` | map of connection name to connection | The project's service connections. |
 | `environments` | map of environment name to environment | The project's pipeline environments. |
 | `variableGroups` | map of group name to group | The project's variable groups. |
+| `pipelines` | map of pipeline name to pipeline | The project's YAML pipelines. |
 
 A repository is keyed by its name under the project's `repos` and takes these fields.
 
@@ -336,6 +337,28 @@ The values of a `tasks` entry are the ones the organization's own check holds; `
 
 A secret's value comes from `AZDO_SECRET_<GROUP>_<NAME>` when the warden creates it, makes a plain variable secret, or rotates it. In the larger policy above, `API_KEY` is created from `AZDO_SECRET_APP_API_KEY`.
 
+### Pipelines (`pipelines`)
+
+The project's `pipelines` section is keyed by pipeline name, or by `\folder\name` when two pipelines share a name. It holds YAML pipelines; a classic pipeline the policy names is an error and is never written.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `previously` | string | The pipeline's former name, or `\folder\name`. |
+| `folder` | string | The folder, such as `\ci`. `\` is the top folder. |
+| `repository` | string | The Azure Repos Git repository of the same project that the pipeline reads. Needed to create the pipeline. |
+| `branch` | string | The branch the pipeline reads by default, as `main` or `refs/heads/main`. |
+| `yamlPath` | string | The path of the YAML file in the repository, such as `/azure-pipelines.yml`. Needed to create the pipeline. |
+
+```yaml
+pipelines:
+  api-ci:
+    repository: api
+    branch: main
+    yamlPath: /azure-pipelines.yml
+```
+
+A build validation policy and a pipeline permission can name a pipeline this section declares. The `pipelines` cycle runs before them, so one apply creates the pipeline and then the policy and the permission that name it.
+
 ### Pipeline permissions (`pipelines`)
 
 The resources pipelines can be authorized on each take an optional `pipelines` field (service connections, environments, variable groups, agent queues and repositories). `all` opens the resource to every pipeline in the project, and a list names exactly the pipelines that may use it. A pipeline is named as the portal shows it, or with its folder (`\team\deploy`) when two pipelines share a name. Left out, the permission is not managed. The `pipeline-permissions` cycle applies the field on a preview API.
@@ -354,6 +377,7 @@ The resources pipelines can be authorized on each take an optional `pipelines` f
 | `variable-group` | a variable group, removed from the declaring project | `variable-groups` |
 | `variable` | a variable in a group that declares `variables` | `variable-groups` |
 | `agent-queue` | a project's agent queue | `agent-queues` |
+| `pipeline` | a YAML pipeline (build definition) and its builds; never a classic pipeline | `pipelines` |
 | `project` | a project | no cycle |
 | `repo` | a Git repository | no cycle |
 | `agent-pool` | an organization agent pool | no cycle |
@@ -365,7 +389,7 @@ Owned deletes still pass a guardrail before an apply. The removal cap refuses an
 
 ## Renames (`previously`)
 
-`previously` gives the former name of an object. Projects and repositories take it, and so do service connections and variable groups:
+`previously` gives the former name of an object. Projects and repositories take it, and so do pipelines. Service connections and variable groups take it as well:
 
 ```yaml
 orgs:
