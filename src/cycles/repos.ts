@@ -10,8 +10,16 @@
  * a live repository the policy does not name is in no change.
  *
  * The service sets a default branch only to a branch the repository has: on
- * a repository with no commits, a created one included, the PATCH is a 404
- * (TF401020) naming the ref, and the change fails until the branch is pushed.
+ * a repository with no commits, the PATCH is a 404 (TF401020) naming the ref,
+ * and the change fails until the branch is pushed.
+ *
+ * A repository declared with `initialize: true` is made, then given one
+ * commit on its default branch (POST .../pushes, old object id of forty
+ * zeros, one `add` of /README.md), and only then archived and set to that
+ * branch. The push happens only in the create entry, right after the warden's
+ * own POST, so a repository that exists is never written to. A new repository
+ * with a default branch and no `initialize` is made without it, and the plan
+ * warns that the branch must be pushed first.
  */
 
 import type { ChangeSetEntry } from "@intentius/chant/reconcile";
@@ -35,11 +43,31 @@ interface ApiRepo {
   isDisabled?: boolean;
 }
 
-type Desired = Pick<RepoConfig, "previously" | "defaultBranch" | "archived">;
+type Desired = Pick<RepoConfig, "previously" | "defaultBranch" | "archived" | "initialize">;
+
+/** The old object id of a ref that does not exist yet. */
+export const ZERO_OBJECT_ID = "0".repeat(40);
+
+interface ApiPush {
+  refUpdates?: Array<{ name?: string; newObjectId?: string }>;
+}
 
 /** `main` is `refs/heads/main`; a full ref is kept. */
 export function branchRef(branch: string): string {
   return branch.startsWith("refs/") ? branch : `refs/heads/${branch}`;
+}
+
+/** The smallest first commit: one new file on a branch that does not exist, so the old object id is all zeros. */
+export function initialPush(repo: string, ref: string): unknown {
+  return {
+    refUpdates: [{ name: ref, oldObjectId: ZERO_OBJECT_ID }],
+    commits: [
+      {
+        comment: "Initial commit",
+        changes: [{ changeType: "add", item: { path: "/README.md" }, newContent: { content: `# ${repo}\n`, contentType: "rawtext" } }],
+      },
+    ],
+  };
 }
 
 export const reposCycle = defineCycle({
@@ -53,7 +81,7 @@ export const reposCycle = defineCycle({
     return Object.fromEntries(
       Object.entries(repos).map(([name, r]) => [
         name,
-        { previously: r.previously, defaultBranch: r.defaultBranch === undefined ? undefined : branchRef(r.defaultBranch), archived: r.archived } as Desired,
+        { previously: r.previously, defaultBranch: r.defaultBranch === undefined ? undefined : branchRef(r.defaultBranch), archived: r.archived, initialize: r.initialize === true ? true : undefined } as Desired,
       ]),
     );
   },
@@ -101,7 +129,16 @@ export const reposCycle = defineCycle({
       ctx,
       out: entries,
     });
-    return { entries, managedCounts: {} };
+    const warnings = entries
+      .filter((e) => e.kind === "create")
+      .flatMap((e) => {
+        const after = e.after as Desired;
+        if (after.defaultBranch === undefined || after.initialize === true) return [];
+        return [
+          `repo ${e.key} is new and declares defaultBranch ${after.defaultBranch}, which the service refuses until the branch exists: push it first, or declare initialize: true. The default branch is not set in this run`,
+        ];
+      });
+    return { entries, managedCounts: {}, warnings };
   },
 
   async apply({ client, scope, budget }, entry) {
@@ -111,10 +148,17 @@ export const reposCycle = defineCycle({
       const projectId = await client.projectId(scope.project, budget);
       const created = await client.send<ApiRepo>("POST", "repositories", base, { name: entry.key, project: { id: projectId } }, budget);
       const path = `${base}/${encodeURIComponent(created.id)}`;
-      // Two writes: a new repository has no branch, so the service refuses the
-      // default branch, and that refusal must not take `archived` with it.
+      // Without `initialize` a new repository has no branch, and the service refuses a default branch
+      // for it, so none is sent (the plan warns). With it, the first commit goes in before anything
+      // else: a disabled repository takes no push, so `archived` comes last.
+      if (after.initialize === true && after.defaultBranch !== undefined) {
+        await client.send<ApiPush>("POST", "pushes", `${path}/pushes`, initialPush(entry.key, after.defaultBranch), budget);
+        // Whether the first branch becomes the default is not documented, so read the repository and set the
+        // default only when it is not already the declared branch.
+        const now = await client.get<ApiRepo>("repositories", path, budget);
+        if (now.defaultBranch !== after.defaultBranch) await client.send("PATCH", "repositories", path, { defaultBranch: after.defaultBranch }, budget);
+      }
       if (after.archived === true) await client.send("PATCH", "repositories", path, { isDisabled: true }, budget);
-      if (after.defaultBranch !== undefined) await client.send("PATCH", "repositories", path, { defaultBranch: after.defaultBranch }, budget);
       return;
     }
     if (entry.kind === "update") {

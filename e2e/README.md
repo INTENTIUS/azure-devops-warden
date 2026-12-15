@@ -25,7 +25,7 @@ Organizations, then the areas in `mock-azure-devops/areas/`:
 | Area | Endpoints |
 |---|---|
 | projects | `GET _apis/projects` (with `$top`, `$skip`, `continuationToken`, `stateFilter`), `GET _apis/projects/{projectId}` |
-| repositories | list per project and across the organization, get by id or name, create, update (`name`, `defaultBranch`, `isDisabled`), delete, push, and create or delete branches. An update to a default branch the repository does not have is a 404 (`TF401020`). |
+| repositories | list per project and across the organization, get by id or name, create, update (`name`, `defaultBranch`, `isDisabled`), delete, push, list refs, and create or delete branches. An update to a default branch the repository does not have is a 404 (`TF401020`). |
 
 Auth is a bearer token or a PAT sent as Basic with an empty user, checked against the mock's own tokens; anything else is a 401.
 
@@ -57,7 +57,7 @@ A cycle adds its endpoints by writing one module in `mock-azure-devops/areas/` o
 
 ## The cycle scenarios
 
-`scenarios.ts` holds one set of scenarios for the seven cycles the epic names: pipeline settings, branch policies, service connections, pipeline permissions, environments with their checks, variable groups and agent queues. Two repository scenarios come with them: a default branch on an empty repository, and one on a branch that exists. Each declares a policy, then:
+`scenarios.ts` holds one set of scenarios for the seven cycles the epic names: pipeline settings, branch policies, service connections, pipeline permissions, environments with their checks, variable groups and agent queues. Four repository scenarios come with them: a default branch on an empty repository, one on a branch that exists, a new repository declared with `initialize`, and a new one with a default branch and no `initialize`. Each declares a policy, then:
 
 1. a dry run shows the plan and writes nothing;
 2. an apply makes it;
@@ -113,7 +113,7 @@ Each is an assertion in the suite. The first run against a real organization set
 - The variable group PUT the warden sends, with a null secret, leaves the variable secret. The service never returns the value, so only that is read back.
 - A variable group with no variable is refused.
 - The service answers all five `resourceType` values of pipeline permissions.
-- A default branch must exist. On an empty repository the service refuses it with a 404 naming the ref (`TF401020`), and the CLI exits 3. On a branch that exists it is set.
+- A default branch must exist. On an existing empty repository the service refuses it with a 404 naming the ref (`TF401020`), and the CLI exits 3. On a branch that exists it is set. A new repository declared with `initialize` gets its first commit and its default branch in one apply, and one declared without it is created with a warning and no default branch.
 - An organization-level setting can hold a project's pipeline setting, so the pipeline settings scenario uses one the project lets change.
 - A read can return the old values for a second or two after a write. The live suite waits three seconds after each write, and the warden checks a pipeline settings write against the settings the write answers with.
 - The environment delete route removes the environment.

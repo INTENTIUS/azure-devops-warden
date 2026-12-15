@@ -348,6 +348,12 @@ export interface RepoConfig {
   previously?: string;
   /** Default branch, as `main` or `refs/heads/main`; it is sent as `refs/heads/main`. */
   defaultBranch?: string;
+  /**
+   * True makes the warden commit once to the new repository's `defaultBranch` when it creates the repository,
+   * so the branch exists and can be the default. Needs `defaultBranch`. It applies only to a repository the
+   * warden creates in that run: one that exists is never written to.
+   */
+  initialize?: boolean;
   /** True disables the repository (`isDisabled` in the API): it stays, and no one can read or push to it. */
   archived?: boolean;
   /** Branch policies scoped to this repository. */

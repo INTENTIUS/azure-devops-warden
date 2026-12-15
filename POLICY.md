@@ -179,7 +179,8 @@ A repository is keyed by its name under the project's `repos` and takes these fi
 | Field | Type | Meaning |
 |---|---|---|
 | `previously` | string | The repository's former name. |
-| `defaultBranch` | string | The default branch, as `main` or `refs/heads/main`. It is sent as `refs/heads/main`. The branch must exist in the repository. |
+| `defaultBranch` | string | The default branch, as `main` or `refs/heads/main`. It is sent as `refs/heads/main`. The branch must exist in the repository, or the repository is created with `initialize`. |
+| `initialize` | boolean | True makes the warden commit once to `defaultBranch` when it creates the repository, so the branch exists and the default branch is set in the same apply. It needs `defaultBranch`, and a policy that declares one without the other is refused at load. A repository that exists is never written to. Without it, a new repository with `defaultBranch` is created and the plan warns that the branch must be pushed first. |
 | `archived` | boolean | True disables the repository (`isDisabled` in the API). It stays, and no one can read or push to it. |
 | `branchPolicies` | list | Branch policies on this repository alone. |
 | `repoPolicies` | list | Repository policies on this repository alone. |

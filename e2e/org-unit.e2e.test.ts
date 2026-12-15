@@ -165,14 +165,52 @@ describe("repos cycle", () => {
     expect((await reconcile(cwd, "dry-run", "repos")).stdout).toContain("no changes");
   });
 
-  it("a repository created with a default branch is made, and the default branch fails until the branch exists", async () => {
+  it("a repository created with a default branch and no initialize is made, the plan says to push the branch first, and no default is sent", async () => {
     const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Platform:\n        repos:\n          docs:\n            defaultBranch: main\n");
+    const dry = await reconcile(cwd, "dry-run", "repos");
+    expect(dry.code).toBe(0);
+    expect(dry.stdout).toContain("warning: repo docs is new and declares defaultBranch refs/heads/main");
+    expect(dry.stdout).toContain("push it first, or declare initialize: true");
     const applied = await reconcile(cwd, "apply", "repos");
-    expect(applied.code).toBe(3);
-    expect(applied.stdout).toContain("applied 0, failed 1");
-    expect(applied.stderr).toContain("TF401020: The Git ref with name refs/heads/main does not exist");
-    const plan = await reconcile(cwd, "dry-run", "repos");
-    expect(plan.stdout).toContain('update repo docs defaultBranch: <unset> -> "refs/heads/main"');
+    expect(applied.code).toBe(0);
+    expect(applied.stderr).not.toContain("TF401020");
+    const log = (await mock.control.log()) as { method: string; path: string }[];
+    expect(log.filter((e) => e.method !== "GET").map((e) => `${e.method} ${e.path}`)).toEqual(["POST /acme/Platform/_apis/git/repositories"]);
+  });
+
+  it("a repository declared with initialize is made with its default branch in one apply, and a second apply writes nothing", async () => {
+    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Platform:\n        repos:\n          docs:\n            defaultBranch: main\n            initialize: true\n");
+    const dry = await reconcile(cwd, "dry-run", "repos");
+    expect(dry.stdout).toContain("create repo docs initialize: true");
+    expect(dry.stdout).not.toContain("warning:");
+    const applied = await reconcile(cwd, "apply", "repos");
+    expect(applied.code, applied.stderr).toBe(0);
+    const log = (await mock.control.log()) as { method: string; path: string; body?: any }[];
+    const writes = log.filter((e) => e.method !== "GET");
+    const push = writes.filter((e) => e.path.endsWith("/pushes"));
+    expect(push).toHaveLength(1);
+    expect(push[0].body.refUpdates).toEqual([{ name: "refs/heads/main", oldObjectId: "0".repeat(40) }]);
+    expect(push[0].body.commits).toHaveLength(1);
+    const again = await reconcile(cwd, "dry-run", "repos");
+    expect(again.stdout).toContain("no changes");
+    await mock.control.clearLog();
+    expect((await reconcile(cwd, "apply", "repos")).code).toBe(0);
+    expect(((await mock.control.log()) as { method: string }[]).filter((e) => e.method !== "GET")).toEqual([]);
+  });
+
+  it("initialize on a repository that exists, with a branch, sends no push", async () => {
+    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Platform:\n        repos:\n          api:\n            defaultBranch: main\n            initialize: true\n");
+    expect((await reconcile(cwd, "apply", "repos")).code).toBe(0);
+    const log = (await mock.control.log()) as { method: string; path: string }[];
+    expect(log.filter((e) => e.path.endsWith("/pushes"))).toEqual([]);
+    expect(log.filter((e) => e.method !== "GET").every((e) => e.method === "PATCH")).toBe(true);
+  });
+
+  it("initialize without a default branch is refused at load", async () => {
+    const cwd = policyDir("orgs:\n  acme:\n    projects:\n      Platform:\n        repos:\n          docs:\n            initialize: true\n");
+    const r = await reconcile(cwd, "dry-run", "repos");
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("initialize commits to the default branch");
   });
 
   it("creates a project and then its repositories in one apply", async () => {

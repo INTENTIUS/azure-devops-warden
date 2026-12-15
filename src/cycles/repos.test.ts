@@ -85,7 +85,7 @@ describe("repos cycle", () => {
       expect(client.writes()).toEqual([expect.objectContaining({ method: "PATCH", path: `${LIST}/${API}`, body: { defaultBranch: "refs/heads/main", isDisabled: true } })]);
     });
 
-    it("creates with the project id, then sets the declared fields on the new repository", async () => {
+    it("creates with the project id, then disables it, and sends no default branch for a repository with no branch", async () => {
       const routes = {
         [`GET ${LIST}`]: LIVE,
         "GET _apis/projects": [{ id: PID, name: "Platform" }],
@@ -95,10 +95,75 @@ describe("repos cycle", () => {
       await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
       const w = client.writes();
       expect(w[0]).toMatchObject({ method: "POST", path: LIST, body: { name: "docs", project: { id: PID } } });
-      // `archived` goes first and alone: the service refuses a default branch a new repository does not have.
       expect(w[1]).toMatchObject({ method: "PATCH", path: `${LIST}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`, body: { isDisabled: true } });
-      expect(w[2]).toMatchObject({ method: "PATCH", path: `${LIST}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`, body: { defaultBranch: "refs/heads/main" } });
-      expect(w).toHaveLength(3);
+      // No default branch: the repository has no branch, and the plan has already said so.
+      expect(w).toHaveLength(2);
+    });
+
+    describe("initialize", () => {
+      const NEW = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+      const routes = (now: unknown): Record<string, FakeAnswer> => ({
+        [`GET ${LIST}`]: LIVE,
+        "GET _apis/projects": [{ id: PID, name: "Platform" }],
+        [`POST ${LIST}`]: { id: NEW, name: "docs" },
+        [`POST ${LIST}/${NEW}/pushes`]: { refUpdates: [{ name: "refs/heads/main", newObjectId: "e".repeat(40) }] },
+        [`GET ${LIST}/${NEW}`]: now,
+      });
+
+      it("buildDesired carries initialize only when true", () => {
+        expect(cycle.buildDesired(scopeOf({ repos: { a: { defaultBranch: "main", initialize: true }, b: { initialize: false } } }))).toMatchObject({ a: { initialize: true }, b: { initialize: undefined } });
+      });
+
+      it("creates, pushes one commit with the zero old object id, then reads the repository", async () => {
+        const { client, scope, entries } = await plan({ repos: { docs: { defaultBranch: "main", initialize: true } } }, routes({ id: NEW, name: "docs", defaultBranch: "refs/heads/main" }));
+        await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
+        const w = client.writes();
+        expect(w).toHaveLength(2);
+        expect(w[0]).toMatchObject({ method: "POST", path: LIST });
+        expect(w[1]).toMatchObject({ method: "POST", area: "pushes", path: `${LIST}/${NEW}/pushes` });
+        expect(w[1].body).toEqual({
+          refUpdates: [{ name: "refs/heads/main", oldObjectId: "0".repeat(40) }],
+          commits: [{ comment: "Initial commit", changes: [{ changeType: "add", item: { path: "/README.md" }, newContent: { content: "# docs\n", contentType: "rawtext" } }] }],
+        });
+      });
+
+      it("sets the default branch afterwards when the service did not make the first branch the default", async () => {
+        const { client, scope, entries } = await plan({ repos: { docs: { defaultBranch: "main", initialize: true } } }, routes({ id: NEW, name: "docs" }));
+        await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
+        expect(client.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${LIST}`, `POST ${LIST}/${NEW}/pushes`, `PATCH ${LIST}/${NEW}`]);
+        expect(client.writes()[2].body).toEqual({ defaultBranch: "refs/heads/main" });
+      });
+
+      it("archives last, after the push and the default branch", async () => {
+        const { client, scope, entries } = await plan({ repos: { docs: { defaultBranch: "main", initialize: true, archived: true } } }, routes({ id: NEW, name: "docs" }));
+        await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
+        expect(client.writes().map((c) => c.body)).toEqual([expect.anything(), expect.anything(), { defaultBranch: "refs/heads/main" }, { isDisabled: true }]);
+      });
+
+      it("never pushes for a repository that exists, even when it declares initialize", async () => {
+        const { client, scope, entries } = await plan({ repos: { api: { defaultBranch: "main", initialize: true } } });
+        expect(entries.map((e) => e.kind)).toEqual(["update"]);
+        await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
+        expect(client.writes().map((c) => `${c.method} ${c.path}`)).toEqual([`PATCH ${LIST}/${API}`]);
+        expect((await plan({ repos: { api: { defaultBranch: "trunk", initialize: true } } })).entries).toEqual([]);
+      });
+
+      it("a repository declaring only initialize pushes nothing", async () => {
+        const { client, scope, entries } = await plan({ repos: { docs: { initialize: true } } }, routes({}));
+        await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]);
+        expect(client.writes()).toHaveLength(1);
+      });
+    });
+
+    it("a new repository with a default branch and no initialize sends no default branch, and the plan says to push first", async () => {
+      const routes = { [`GET ${LIST}`]: LIVE, "GET _apis/projects": [{ id: PID, name: "Platform" }], [`POST ${LIST}`]: { id: API } };
+      const r = await plan({ repos: { docs: { defaultBranch: "main" } } }, routes);
+      expect(r.warnings).toEqual([expect.stringContaining("repo docs is new and declares defaultBranch refs/heads/main")]);
+      expect(r.warnings?.[0]).toContain("push it first, or declare initialize: true");
+      await cycle.apply({ client: r.client, scope: r.scope, budget: makeBudget() }, r.entries[0]);
+      expect(r.client.writes()).toHaveLength(1);
+      expect((await plan({ repos: { docs: { defaultBranch: "main", initialize: true } } }, routes)).warnings).toEqual([]);
+      expect((await plan({ repos: { docs: {} } }, routes)).warnings).toEqual([]);
     });
 
     it("a create with no fields to set sends one request", async () => {

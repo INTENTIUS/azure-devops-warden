@@ -452,6 +452,37 @@ export function defineScenarios(getTarget: () => Target): void {
     expectNoChanges(t, await reconcile(t, policy, "dry-run", "repos"), "repos");
   }, SCENARIO_TIMEOUT);
 
+  it("repositories: a new repository declared with initialize is made with its default branch in one apply", async () => {
+    const t = T();
+    const repo = name("init");
+    const policy = policyFor(t, { repos: { [repo]: { defaultBranch: "trunk", initialize: true } } });
+    const dry = await reconcile(t, policy, "dry-run", "repos");
+    expect(dry.code, dry.all).toBe(0);
+    expect(dry.stdout).toContain(`create repo ${repo}`);
+    expect(dry.all).not.toContain("warning:");
+    const applied = await reconcile(t, policy, "apply", "repos");
+    expect(applied.code, applied.all).toBe(0);
+    const repos = await ok(t, "GET", `${t.project}/_apis/git/repositories`, { version: V.repositories });
+    const live = (repos.body.value as Array<{ id: string; name: string; defaultBranch?: string }>).find((r) => r.name === repo);
+    expect(live?.defaultBranch).toBe("refs/heads/trunk");
+    const refs = await ok(t, "GET", `${t.project}/_apis/git/repositories/${live!.id}/refs`, { version: V.refs, query: { filter: "heads/" } });
+    expect((refs.body.value as Array<{ name: string }>).map((r) => r.name)).toEqual(["refs/heads/trunk"]);
+    expectNoChanges(t, await reconcile(t, policy, "dry-run", "repos"), "repos");
+    expect((await reconcile(t, policy, "apply", "repos")).code).toBe(0);
+  }, SCENARIO_TIMEOUT);
+
+  it("repositories: a new repository with a default branch and no initialize warns that the branch must be pushed first, and the apply exits 0", async () => {
+    const t = T();
+    const repo = name("noinit");
+    const policy = policyFor(t, { repos: { [repo]: { defaultBranch: "trunk" } } });
+    const dry = await reconcile(t, policy, "dry-run", "repos");
+    expect(dry.code, dry.all).toBe(0);
+    expect(dry.all).toContain("push it first, or declare initialize: true");
+    const applied = await reconcile(t, policy, "apply", "repos");
+    expect(applied.code, applied.all).toBe(0);
+    expect(applied.all).not.toContain("TF401020");
+  }, SCENARIO_TIMEOUT);
+
   it("branch policies: plan, apply, drift, correction, delete", async () => {
     const t = T();
     const repo = repoName();
