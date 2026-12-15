@@ -370,12 +370,18 @@ export function report(result: WardenReconcileResult, args: ReconcileArgs, conne
   for (const cr of result.cycles) {
     const where = `${cr.org} ${cr.name}`;
     const { create, update, delete: del } = cr.counts;
-    out(create + update + del === 0 ? `${where}: no changes` : `${where}: ${create} to create, ${update} to update, ${del} to delete`);
+    const errs = cr.errors?.length ?? 0;
+    // A cycle that left declared objects out for errors has not found them in line, so it never says "no changes".
+    const unplanned = `${errs} error${errs === 1 ? "" : "s"} left declared entries unplanned`;
+    const counts = `${create} to create, ${update} to update, ${del} to delete`;
+    if (create + update + del === 0) out(errs === 0 ? `${where}: no changes` : `${where}: ${unplanned}, and nothing else changes`);
+    else out(errs === 0 ? `${where}: ${counts}` : `${where}: ${counts}; ${unplanned}`);
     for (const line of cr.lines) out(formatPlanLine(line));
     for (const w of cr.warnings) out(`${where}: warning: ${w}`);
     for (const e of cr.errors ?? []) err(`${BIN}: error: ${where}: ${e}`);
     if (!cr.guardrails.ok) {
-      const why = cr.guardrails.diagnostics.map((d) => d.message).join("; ");
+      // chant's cap names its own option; the warden's flag for it is --removal-cap-fraction.
+      const why = cr.guardrails.diagnostics.map((d) => d.message.replace("raise maxFraction", "raise --removal-cap-fraction")).join("; ");
       if (cr.guardrailBlocked) out(`${where}: blocked by a guardrail, nothing applied: ${why} ${OVERRIDE}.`);
       else if (result.mode === "dry-run") out(`${where}: a guardrail would block this apply: ${why} ${OVERRIDE}.`);
       else out(`${where}: guardrail overridden by --allow-guardrail-override: ${why}`);

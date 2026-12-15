@@ -10,11 +10,13 @@
  * account name, its mail address or, for a group, its display name without the
  * `[scope]\` prefix the service puts in front. A name that matches none is an
  * error naming it; one that matches several identities is an error as well.
+ * Both are mistakes in the policy, so they exit 2, as an unknown branch policy
+ * reviewer does.
  */
 
 import type { RateBudget } from "@intentius/chant/reconcile";
-import { AzureDevOpsApiError } from "../auth/errors.js";
 import type { AzureDevOpsClient } from "../auth/client.js";
+import { GovernanceConfigError } from "../config/errors.js";
 
 interface ApiIdentity {
   id: string;
@@ -61,8 +63,8 @@ export async function resolveIdentities(client: AzureDevOpsClient, names: readon
       const list = Array.isArray(found) ? found : (found.value ?? []);
       const matches = list.filter((i) => namesOf(i).includes(key));
       const ids = new Set(matches.map((m) => m.id));
-      if (ids.size === 0) throw new AzureDevOpsApiError(`approver '${name}' matches no user or group in organization '${client.organization}'`, 404, "GET", "_apis/identities");
-      if (ids.size > 1) throw new AzureDevOpsApiError(`approver '${name}' matches ${ids.size} identities in organization '${client.organization}'; use a name that matches one`, 409, "GET", "_apis/identities");
+      if (ids.size === 0) throw new GovernanceConfigError(`approver '${name}' matches no user or group in organization '${client.organization}'`);
+      if (ids.size > 1) throw new GovernanceConfigError(`approver '${name}' matches ${ids.size} identities in organization '${client.organization}'; use a name that matches one`);
       hit = { id: matches[0].id, name: displayOf(matches[0]) };
       known.set(key, hit);
     }

@@ -78,6 +78,9 @@ describe("reconcile exit codes", () => {
     expect(blocked.code).toBe(1);
     expect(blocked.stdout).toMatch(/project:acme\/Platform fake-groups: blocked by a guardrail, nothing applied: .*--allow-guardrail-override applies it anyway/);
     expect(blocked.client!.writes()).toEqual([]);
+    // The cap's message names the flag that sets it, not the option of the library underneath.
+    expect(blocked.stdout).not.toContain("maxFraction");
+    expect(blocked.stdout).toContain("raise --removal-cap-fraction to proceed");
 
     const forced = await reconcile([...CONNECT, "--mode", "apply", "--cycles", "fake-groups", "--allow-guardrail-override"], { routes });
     expect(forced.code).toBe(0);
@@ -89,6 +92,24 @@ describe("reconcile exit codes", () => {
     const r = await reconcile(CONNECT, { routes: { [SETTINGS]: {}, [GROUPS]: [{ id: 1, name: "build" }, { id: 2, name: "x" }, { id: 3, name: "y" }] } });
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("a guardrail would block this apply");
+  });
+
+  it("2 when a cycle leaves declared objects out for policy errors, and the summary line does not say no changes", async () => {
+    const erring = { ...fakeSettingsCycle, diff: () => ({ entries: [], managedCounts: {}, errors: ["entry one: reviewer 'nobody' matches no user or group", "entry two: pipeline 'gone' was not resolved"] }) };
+    const out: string[] = [];
+    const command = reconcileCommand({ cycles: { [erring.name]: erring }, client: () => fakeClient({ [SETTINGS]: {} }) });
+    const code = await runCli(["reconcile", ...CONNECT], {
+      version: "0.0.0",
+      commands: { reconcile: command },
+      stdout: { write: (t: string) => out.push(t) },
+      stderr: { write: (t: string) => out.push(t) },
+      env: { AZDO_TOKEN: TOKEN },
+      cwd: dir(),
+    });
+    expect(code).toBe(2);
+    const text = out.join("");
+    expect(text).not.toContain("fake-settings: no changes");
+    expect(text).toContain("project:acme/Platform fake-settings: 2 errors left declared entries unplanned, and nothing else changes");
   });
 
   it("3 when one scope fails; the other scopes still run", async () => {

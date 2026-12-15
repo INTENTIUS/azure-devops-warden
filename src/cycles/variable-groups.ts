@@ -36,7 +36,7 @@
 import type { ChangeSetEntry, FieldChange, RateBudget } from "@intentius/chant/reconcile";
 import type { AzureDevOpsClient } from "../auth/client.js";
 import { AzureDevOpsApiError } from "../auth/errors.js";
-import { redact } from "../auth/secret.js";
+import { withoutSecrets } from "../auth/secret.js";
 import type { VariableConfig, VariableGroupConfig } from "../config/types.js";
 import { declaredFieldChanges, defineCycle, diffNamed, isNotFound, policyFieldPath } from "./_shared.js";
 import {
@@ -131,19 +131,6 @@ function createdVariable(d: VariableConfig): Record<string, unknown> {
   else if (d.value !== undefined) out.value = d.value;
   if (d.isReadOnly !== undefined) out.isReadOnly = d.isReadOnly;
   return out;
-}
-
-/** Runs `fn`; an error it throws has every `secrets` value replaced before it leaves. */
-async function withoutSecrets<T>(secrets: string[], fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (secrets.length === 0 || !(err instanceof Error)) throw err;
-    const message = redact(err.message, secrets);
-    if (message === err.message) throw err;
-    if (err instanceof AzureDevOpsApiError) throw new AzureDevOpsApiError(message, err.status, err.method, err.path);
-    throw new Error(message);
-  }
 }
 
 function secretFromEnv(group: string, variable: string): string {

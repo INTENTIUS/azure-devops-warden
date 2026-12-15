@@ -32,7 +32,9 @@ and run the warden in the same directory:
 npx @intentius/azure-devops-warden reconcile --org acme --token-env AZDO_TOKEN
 ```
 
-The default mode is a dry run. It sends only reads and prints one line per change it would make, and `--mode apply` writes the plan. To start from what an existing project already holds, `dump` writes its live state as a policy that plans no change ([SETUP.md](SETUP.md)).
+The policy above declares its branch policy on the project, so it covers the `main` branch of every repository in the project. A branch policy under `repos.<name>.branchPolicies` covers that repository alone.
+
+The default mode is a dry run. It sends only reads and prints one line per change it would make, and `--mode apply` writes the plan. In CI, pin the version as `@intentius/azure-devops-warden@<version>`, as the [CI page](CI.md) shows, so a new release cannot change what a pipeline does before you have read it. To start from what an existing project already holds, `dump` writes its live state as a policy that plans no change ([SETUP.md](SETUP.md)).
 
 ## What it reconciles
 
@@ -54,7 +56,7 @@ A field the policy leaves out is never read for a change, compared or written. D
 
 Two cycles use APIs that the 7.1 REST reference offers only as previews, the checks half of `environments` and `pipeline-permissions`. [CYCLES.md](CYCLES.md) has the endpoints and api-version of every cycle beside the Terraform provider resources for the same settings.
 
-Some strong controls in Azure DevOps have no documented REST API, among them the organization's Policies page and Advanced Security enablement. `azure-devops-warden report` lists them with the page to check each one on, next to a count of what the policy holds.
+Some strong controls in Azure DevOps have no documented REST API, among them the organization's Policies page, and Advanced Security enablement has only a 7.2 preview one. `azure-devops-warden report` lists them with the page to check each one on, next to a count of what the policy holds.
 
 ## As a chant workspace member
 
@@ -109,7 +111,7 @@ When the reader cannot start it answers with the refusal `no-drift-read`, whose 
 
 ## Tests
 
-`npm test` runs the unit suite, which needs no network. `just e2e` builds the CLI and runs the end-to-end suite against a mock of Azure DevOps on localhost that follows the REST reference at api-version 7.1. Its cycle scenarios plan and apply a policy, change the object behind the warden's back, and check that the next run finds and corrects the drift. A person can run the same scenarios against a throwaway organization with `just e2e-live`, as [e2e/README.md](https://github.com/INTENTIUS/azure-devops-warden/blob/main/e2e/README.md) describes.
+`npm test` runs the unit suite, which needs no network. `just e2e` builds the CLI and runs the end-to-end suite against a mock of Azure DevOps on localhost that follows the REST reference at api-version 7.1. Its cycle scenarios plan and apply a policy, change the object behind the warden's back, and check that the next run finds and corrects the drift. A person can run the same scenarios against a throwaway organization with `just e2e-live`, as [e2e/README.md](https://github.com/INTENTIUS/azure-devops-warden/blob/main/e2e/README.md) describes. The suite has been run against a real organization, and that file lists what the run settled about the service.
 
 ## Related
 

@@ -79,6 +79,14 @@ describe("report", () => {
     expect(report.held[1].previewAreas).toEqual(["checkConfigurations"]);
   });
 
+  it("marks environments preview when the environment is yet to be created, since the apply writes its checks through the preview API", async () => {
+    const withEnv: GovernanceConfig = { orgs: { acme: { projects: { Platform: { environments: { prod: { checks: { businessHours: { businessDays: ["Monday"] } } } } } } } } };
+    const client = fakeClient({ ...routes(), "GET Platform/_apis/distributedtask/environments": [] });
+    const report = await buildReport({ organization: "acme", config: withEnv, client, cycles: [CYCLE_REGISTRY.environments] });
+    expect(client.calls.some((c) => c.area === "checkConfigurations")).toBe(false);
+    expect(report.held).toEqual([expect.objectContaining({ cycle: "environments", preview: true, previewAreas: ["checkConfigurations"] })]);
+  });
+
   it("records a failed read and carries on", async () => {
     const client = fakeClient({ ...routes(), "GET Platform/_apis/build/generalsettings": new Error("boom") });
     const report = await buildReport({ organization: "acme", config, client, cycles: Object.values(CYCLE_REGISTRY) });
@@ -95,10 +103,24 @@ describe("report", () => {
       expect(md).toContain(row.docs);
     }
     expect(md).toContain("does not read or write");
+    // The list is not everything the warden leaves alone, and the report says so.
+    expect(report.notHeldStatement).toContain("not everything the warden leaves alone");
+    expect(md).toContain("group membership");
     expect(report.notHeld.map((r) => r.id)).toEqual(NOT_HELD.map((r) => r.id));
     const schema = JSON.parse(readFileSync(fileURLToPath(new URL("../../schemas/report.schema.json", import.meta.url)), "utf-8"));
     const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
     expect(validate(JSON.parse(JSON.stringify(report))), JSON.stringify(validate.errors)).toBe(true);
+  });
+});
+
+describe("the not-held table", () => {
+  it("says Advanced Security enablement has only a preview REST API, which the reference documents", () => {
+    const rows = NOT_HELD.filter((r) => r.id.startsWith("advanced-security-"));
+    expect(rows).toHaveLength(3);
+    for (const r of rows) {
+      expect(r.why).not.toContain("no documented REST API");
+      expect(r.why).toContain("7.2 preview");
+    }
   });
 });
 

@@ -124,6 +124,13 @@ export interface AzureDevOpsCycle<K extends ScopeKind = ScopeKind, TDesired = un
   diff(desired: TDesired, live: TLive, ctx: DiffContext<K>): CycleDiff;
   apply(ctx: CycleContext<K>, entry: ChangeSetEntry): Promise<void>;
   /**
+   * The API area `apply` writes `entry` through, when it differs from what a
+   * dry run reads. `report` marks a cycle preview from the areas its reads
+   * reached and the areas its planned writes would reach, so a check on an
+   * environment yet to be created still counts. Absent, only the reads count.
+   */
+  writeArea?(entry: ChangeSetEntry): AreaKey | undefined;
+  /**
    * The policy path that sets `field` of `entry`, such as
    * `orgs.acme.projects.Platform.repos.api.defaultBranch`, so a folded policy's
    * plan line can name the origin. Undefined when no policy field sets it.

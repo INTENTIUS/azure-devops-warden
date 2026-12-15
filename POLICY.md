@@ -116,6 +116,9 @@ orgs:
                 tenantid: 1272a66f-e2e8-4e88-ab43-487409186c3f
                 serviceprincipalid: 5d6a1c4a-0000-4000-8000-000000000000
             data:
+              environment: AzureCloud
+              scopeLevel: Subscription
+              creationMode: Manual
               subscriptionId: 00000000-0000-4000-8000-000000000001
               subscriptionName: Production
             pipelines: [deploy-api]
@@ -164,7 +167,7 @@ A project is keyed by its name under the organization's `projects`, and it holds
 |---|---|---|
 | `previously` | string | The project's former name. See `previously` below. |
 | `description` | string | The project's description. |
-| `create` | boolean | True creates the project when it does not exist. Otherwise a missing declared project is an error. |
+| `create` | boolean | True creates the project when it does not exist, with Git version control and the Scrum process. Otherwise a missing declared project is an error. The policy has no field for the process; change it in the portal after the create. |
 | `pipelineSettings` | object | The project's pipeline settings. |
 | `branchPolicies` | list | Branch policies that cover every repository in the project. |
 | `repoPolicies` | list | Repository policies that cover every repository in the project. |
@@ -256,7 +259,31 @@ A project-wide entry stays one configuration and is never copied onto each repos
 | `sharedWith` | list of project names | The other projects the connection is shared into. The declaring project always holds it. |
 | `pipelines` | `all` or list of names | Which pipelines may use the connection. |
 
-A connection that uses workload identity federation holds no secret, so the policy states all of it and the warden reconciles all of it, the create included. A connection that needs a secret names the parameter in `secretParameters`, and a create reads its value from `AZDO_SECRET_<NAME>`, or from `AZDO_SECRET_<NAME>_<PARAMETER>` when there are several:
+A connection that uses workload identity federation holds no secret, so the policy states all of it and the warden reconciles all of it, the create included. An Azure Resource Manager connection names the identity in `authorization.parameters` and its subscription in `data`. With an identity you created yourself, `data.creationMode` is `Manual`:
+
+```yaml
+        serviceConnections:
+          azure-prod:
+            type: azurerm
+            url: https://management.azure.com/
+            authorization:
+              scheme: WorkloadIdentityFederation
+              parameters:
+                tenantid: 1272a66f-e2e8-4e88-ab43-487409186c3f
+                serviceprincipalid: 5d6a1c4a-0000-4000-8000-000000000000
+            data:
+              environment: AzureCloud
+              scopeLevel: Subscription
+              creationMode: Manual
+              subscriptionId: 00000000-0000-4000-8000-000000000001
+              subscriptionName: Production
+```
+
+The service assigns the federated credential's issuer and subject when it creates the connection and returns them as `workloadIdentityFederationIssuer`, `workloadIdentityFederationIssuerType` and `workloadIdentityFederationSubject` in `authorization.parameters`. They change when a connection moves to the Microsoft Entra issuer, so they do not belong in a policy: the warden never compares or sends them, `dump` leaves them out, and a policy that declares one gets a warning saying so. After the create, the identity in Microsoft Entra ID needs a federated credential with that issuer and subject ([SETUP.md](SETUP.md)).
+
+On the Azure DevOps issuer the subject is `sc://<organization>/<project>/<connection>`, so renaming a connection with `previously` changes it. When Azure DevOps did not create the identity (`creationMode` is not `Automatic`), the plan warns with the old and the new subject, and the federated credential in Microsoft Entra ID has to be updated to match. On the Microsoft Entra issuer the subject carries the connection's id and a rename leaves it as it is.
+
+A connection that needs a secret names the parameter in `secretParameters`, and a create reads its value from `AZDO_SECRET_<NAME>`, or from `AZDO_SECRET_<NAME>_<PARAMETER>` when there are several:
 
 ```yaml
         serviceConnections:
@@ -269,7 +296,7 @@ A connection that uses workload identity federation holds no secret, so the poli
             secretParameters: [password]
 ```
 
-Put only non-secret values in `parameters`, since the API returns a secret parameter as null. The warden never rewrites the secret of a connection that exists; rotation happens in Azure DevOps.
+Put only non-secret values in `parameters`, since the API returns a secret parameter as null. A parameter whose name ends in `key`, `password`, `secret`, `token` or `certificate`, or that `secretParameters` lists, is refused when the policy loads, with exit code 2 and the name of the `AZDO_SECRET_...` variable to use instead, and its value is never printed. The warden never rewrites the secret of a connection that exists; rotation happens in Azure DevOps.
 
 ### Environments (`environments`)
 

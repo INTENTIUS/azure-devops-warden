@@ -46,7 +46,12 @@ const FIELDS: Record<Kind, string[]> = {
   task: ["definitionRef", "inputs", "retryInterval", "timeout"],
 };
 
-/** A declared check, as the cycle compares it. `env`, `kind`, `index` and `source` ride along and are never compared. */
+/**
+ * A declared check, as the cycle compares it. `env`, `kind`, `index` and
+ * `source` ride along and are never compared. `desiredCheck` makes them
+ * non-enumerable, so a create's plan lines and the plan JSON, which list an
+ * entry's own fields, carry only the declared ones.
+ */
 interface DesiredCheck {
   kind: Kind;
   env: string;
@@ -55,6 +60,12 @@ interface DesiredCheck {
   /** The policy object the fields came from, which keys the approver ids resolved on read. */
   source?: object;
   [field: string]: unknown;
+}
+
+function desiredCheck(meta: { kind: Kind; env: string; index?: number; source?: object }, fields: Record<string, unknown>): DesiredCheck {
+  const out = { ...fields } as DesiredCheck;
+  for (const [k, v] of Object.entries(meta)) if (v !== undefined) Object.defineProperty(out, k, { value: v, enumerable: false });
+  return out;
 }
 
 interface DesiredEnvironment {
@@ -126,15 +137,15 @@ export const environmentsCycle = defineCycle({
         const a = e.checks.approval;
         if (a !== undefined) {
           const src: ApprovalCheckConfig = { ...a };
-          checks.push({ kind: "approval", env: name, source: src, ...present(src, FIELDS.approval), ...(src.approvers ? { approvers: sortedNames(src.approvers) } : {}) });
+          checks.push(desiredCheck({ kind: "approval", env: name, source: src }, { ...present(src, FIELDS.approval), ...(src.approvers ? { approvers: sortedNames(src.approvers) } : {}) }));
         }
         const b = e.checks.businessHours;
         if (b !== undefined) {
           const src: BusinessHoursCheckConfig = { ...b };
-          checks.push({ kind: "business-hours", env: name, source: src, ...present(src, FIELDS["business-hours"]) });
+          checks.push(desiredCheck({ kind: "business-hours", env: name, source: src }, present(src, FIELDS["business-hours"])));
         }
         (e.checks.tasks ?? []).forEach((t: TaskCheckConfig, index) => {
-          checks.push({ kind: "task", env: name, index, source: t, displayName: t.displayName, ...present(t, FIELDS.task) });
+          checks.push(desiredCheck({ kind: "task", env: name, index, source: t }, { displayName: t.displayName, ...present(t, FIELDS.task) }));
         });
         d.checks = checks;
       }
@@ -226,6 +237,8 @@ export const environmentsCycle = defineCycle({
     if (entry.resourceType === "environment") return applyEnvironment(client, scope.project, entry, budget);
     return applyCheck(client, scope.project, entry, budget);
   },
+
+  writeArea: (entry) => (entry.resourceType === "environment-check" ? "checkConfigurations" : "environments"),
 
   fieldPath(scope, entry, field) {
     if (entry.resourceType === "environment") return policyFieldPath(scope, "environments", entry.key, field);

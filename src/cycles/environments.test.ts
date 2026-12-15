@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GovernanceConfigError } from "../config/errors.js";
 import type { ProjectConfig } from "../config/types.js";
 import { policyIssues } from "../config/validate.js";
 import { entryLines, formatPlanLine } from "../reconcile/plan.js";
@@ -127,6 +128,13 @@ describe("environments cycle", () => {
       expect(read.query).toEqual({ resourceType: "environment", resourceId: "7", $expand: "settings" });
     });
 
+    it("prints only the declared fields on a create line, never the cycle's own bookkeeping", async () => {
+      const tasks = [{ displayName: "Branch control", definitionRef: { id: "d1", name: "evaluateBranchProtection", version: "0.0.1" }, timeout: 5 }];
+      const { entries } = await plan({ environments: { prod: { checks: { approval: declared, tasks } } } }, base());
+      const lines = entries.flatMap((e) => entryLines("project:acme/Platform", "environments", e, () => undefined, undefined));
+      expect(new Set(lines.map((l) => l.field))).toEqual(new Set(["approvers", "minRequiredApprovers", "instructions", "executionOrder", "timeout", "displayName", "definitionRef"]));
+    });
+
     it("plans nothing when the live check matches, naming approvers and not ids", async () => {
       const { entries } = await plan({ environments: { prod: { checks: { approval: declared } } } }, base([approval(21)]));
       expect(entries).toEqual([]);
@@ -156,8 +164,11 @@ describe("environments cycle", () => {
       expect(client.calls.filter((c) => c.path === IDS)).toHaveLength(1);
     });
 
-    it("names an unknown approver in the error", async () => {
-      await expect(plan({ environments: { prod: { checks: { approval: { approvers: ["Nobody Here"] } } } } })).rejects.toThrow(/approver 'Nobody Here' matches no user or group/);
+    it("names an unknown approver in the error, which is a policy error (exit 2) as an unknown reviewer is", async () => {
+      const err = await plan({ environments: { prod: { checks: { approval: { approvers: ["Nobody Here"] } } } } }).catch((e: unknown) => e);
+      expect(String(err)).toMatch(/approver 'Nobody Here' matches no user or group/);
+      expect(err).toBeInstanceOf(GovernanceConfigError);
+      expect((err as GovernanceConfigError).exitCode).toBe(2);
     });
 
     it("updates only the declared fields that differ and keeps the settings it does not manage", async () => {
