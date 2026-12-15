@@ -62,7 +62,7 @@ export const API_AREAS = {
   buildGeneralSettings: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/build/general-settings/get?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/policy/configurations`. Documents `$top` and `continuationToken`. */
   policyConfigurations: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/policy/configurations/list?view=azure-devops-rest-7.1` },
-  /** `{project}/_apis/build/definitions`: pipeline names to definition ids for build validation policies. Documents `$top` and `continuationToken`. */
+  /** `{project}/_apis/build/definitions`: pipeline names to definition ids, and the `pipelines` cycle's create, get, update and delete. The list documents `$top` and `continuationToken`. */
   buildDefinitions: { host: "dev", version: "7.1", preview: false, paging: "continuation", reference: `${REF}/build/definitions/list?view=azure-devops-rest-7.1` },
   /** `{project}/_apis/policy/types`. */
   policyTypes: { host: "dev", version: "7.1", preview: false, paging: "none", reference: `${REF}/policy/types/list?view=azure-devops-rest-7.1` },

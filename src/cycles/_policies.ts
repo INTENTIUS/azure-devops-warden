@@ -33,6 +33,7 @@ import { projectPath } from "../auth/client.js";
 import { AzureDevOpsApiError } from "../auth/errors.js";
 import { GovernanceConfigError } from "../config/errors.js";
 import type { ProjectScope } from "../config/scopes.js";
+import { declaredPipeline, splitPipelineRef } from "./_pipelines.js";
 import {
   DISCRIMINATOR_NAMES,
   TYPE_FIELDS,
@@ -235,7 +236,7 @@ export interface LivePolicies {
   multiScope: Array<{ id: number; typeName: string; scopes: number }>;
   repoIdByName: Map<string, string>;
   repoNameById: Map<string, string>;
-  pipelines: Map<string, Resolved<Definition>>;
+  pipelines: Map<string, PipelineResolution>;
   definitionNames: Map<number, string>;
   reviewers: Map<string, Resolved<Identity>>;
   identityNames: Map<string, string>;
@@ -288,6 +289,11 @@ export function policyTypeIds(client: AzureDevOpsClient, project: string, budget
   });
 }
 
+/** Drop the run's read of a project's build definitions, after the `pipelines` cycle writes one, so the next asker reads again. */
+export function forgetDefinitions(client: AzureDevOpsClient, project: string): void {
+  runCache(client).definitions.delete(project.toLowerCase());
+}
+
 export function definitions(client: AzureDevOpsClient, project: string, budget: RateBudget): Promise<Definition[]> {
   return once(runCache(client).definitions, project.toLowerCase(), () =>
     client.list<Definition>("buildDefinitions", projectPath(project, "_apis/build/definitions"), budget),
@@ -304,6 +310,31 @@ export function resolvePipeline(defs: Definition[], name: string, project: strin
   if (hits.length === 1) return { ok: hits[0] };
   if (hits.length === 0) return { error: `pipeline '${name}' was not found in project '${project}'` };
   return { error: `pipeline '${name}' names ${hits.length} pipelines in project '${project}'; give it with its folder, as ${fullPipelineName(hits[0])}` };
+}
+
+/** A name resolved, or a pipeline the policy's `pipelines` section declares and the `pipelines` cycle has yet to create. */
+export type PipelineResolution = Resolved<Definition> | { planned: string };
+
+/**
+ * `resolvePipeline`, aware of the policy's `pipelines` section. The
+ * `pipelines` cycle runs first in an apply, so in a dry run a pipeline it is
+ * about to rename or move resolves to the live definition it will write (the
+ * id does not change), and one it is about to create is planned rather than
+ * an error.
+ */
+export function resolveDeclaredPipeline(defs: Definition[], name: string, scope: ProjectScope): PipelineResolution {
+  const r = resolvePipeline(defs, name, scope.project);
+  if ("ok" in r) return r;
+  const declared = declaredPipeline(scope, name);
+  if (declared === undefined) return r;
+  for (const ref of [declared.key, declared.config.previously]) {
+    if (ref === undefined) continue;
+    const hit = resolvePipeline(defs, ref, scope.project);
+    if ("ok" in hit) return hit;
+  }
+  const bare = splitPipelineRef(name).name.toLowerCase();
+  if (defs.some((d) => d.name.toLowerCase() === bare)) return r;
+  return { planned: `pipeline '${name}' does not exist yet; the pipelines cycle creates it first in an apply` };
 }
 
 const identityProp = (i: ApiIdentity, key: string): string | undefined => {
@@ -439,7 +470,7 @@ export async function fetchLivePolicies(spec: PolicyCycleSpec, ctx: CycleContext
   if ((declaredPipelines.length > 0 || livePipelines) && live.projectExists) {
     const defs = await definitions(client, project, budget);
     for (const d of defs) live.definitionNames.set(d.id, d.name);
-    for (const name of declaredPipelines) live.pipelines.set(name.toLowerCase(), resolvePipeline(defs, name, scope.project));
+    for (const name of declaredPipelines) live.pipelines.set(name.toLowerCase(), resolveDeclaredPipeline(defs, name, scope));
   } else {
     for (const name of declaredPipelines) live.pipelines.set(name.toLowerCase(), { error: `pipeline '${name}' was not found in project '${scope.project}', which does not exist yet` });
   }
@@ -584,6 +615,7 @@ export function diffPolicies(spec: PolicyCycleSpec, desired: DesiredPolicies, li
     if (d.type === "build-validation") {
       const r = live.pipelines.get(String(d.view.pipeline).toLowerCase());
       if (r && "ok" in r) pipelineId = r.ok.id;
+      else if (r && "planned" in r) warnings.push(`${where}: ${r.planned}`);
       else if (live.projectExists || r === undefined) {
         errors.push(`${where}: ${r && "error" in r ? r.error : `pipeline '${String(d.view.pipeline)}' was not resolved`}`);
         failed = true;

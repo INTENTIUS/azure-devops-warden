@@ -43,6 +43,7 @@ The default mode is a dry run. It sends only reads and prints one line per chang
 | `projects` | project description, creation and rename |
 | `repos` | Git repositories: creation, rename, default branch, disabled state |
 | `pipeline-settings` | the project's pipeline settings, such as job authorization scope and fork protection |
+| `pipelines` | YAML pipelines: creation, rename, folder, repository, branch and YAML path |
 | `branch-policies` | branch policies: reviewers, build validation, comment resolution, work item linking, merge strategy and status checks |
 | `repo-policies` | repository policies: case enforcement, file size, path length and reserved names |
 | `environments` | pipeline environments and their approval, business hours and task checks |
