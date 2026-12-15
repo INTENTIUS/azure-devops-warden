@@ -5,8 +5,9 @@
  * policy, so a count here is a count `reconcile --mode dry-run` prints for
  * the same policy and state. The run goes cycle by cycle through a client
  * that notes the API area of each request; a cycle that sent a request to an
- * area `API_AREAS` marks as preview is marked as running on a preview API,
- * so the mark follows the client's version table. Only reads are sent: the
+ * area `API_AREAS` marks as preview, or whose planned writes go to one
+ * (`writeArea`), is marked as running on a preview API, so the mark follows
+ * the client's version table. Only reads are sent: the
  * run is a dry run, and the runner gives each cycle a client that refuses a
  * write.
  *
@@ -69,7 +70,8 @@ export interface Report {
   notHeldStatement: string;
 }
 
-export const NOT_HELD_STATEMENT = "The warden does not read or write any of these settings. A clean reconcile says nothing about them.";
+export const NOT_HELD_STATEMENT =
+  "The warden does not read or write any of these settings, and a clean reconcile says nothing about them. The list holds strong controls that have no REST API, or only a preview one; it is not everything the warden leaves alone. Nor does it hold Git security permissions, group membership, role assignments on service connections, environments, variable groups and agent pools, checks on resources other than environments, secure files, audit streams or extensions.";
 
 export interface BuildReportOptions {
   organization: string;
@@ -134,6 +136,10 @@ export async function buildReport(opts: BuildReportOptions): Promise<Report> {
       provenance: opts.provenance,
     });
     budget = result.budgetRemaining;
+    for (const cs of result.changeSets) for (const e of cs.entries) {
+      const area = cycle.writeArea?.(e);
+      if (area !== undefined) areas.add(area);
+    }
     const previewAreas = [...areas].filter((a) => API_AREAS[a].preview).sort();
     for (const cr of result.cycles) {
       const { create, update, delete: del } = cr.counts;

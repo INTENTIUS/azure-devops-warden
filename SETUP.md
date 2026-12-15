@@ -125,6 +125,8 @@ Azure DevOps limits each identity's share of its throughput. The warden reads th
 
 Every request counts against the run's request budget, retries included. An organization with many projects can need more than the default of 1000. When the budget runs out the run stops and reports the work it did not reach, and its message names `--request-budget`, which raises the limit.
 
+An access token from Microsoft Entra is valid for about an hour, and the warden does not renew it during a run. A long apply that outlives its token, or spends its budget, stops partway with exit code 3. The changes it made stay made, and the next run plans only what is left. To keep each run short, run a few cycles at a time with `--cycles`, and raise `--request-budget` for a large organization.
+
 ## Adopting an existing project
 
 A project that already holds branch policies, service connections and variable groups needs a starting policy that describes it as it is. `dump` writes one from the live state and sends only reads:
@@ -141,4 +143,18 @@ The dry run that follows plans nothing, because every section matches what the p
 3. Change a value and run a dry run to see the one change it plans.
 4. Add `owned` for the types whose undeclared objects should be deleted, once the policy names everything of that type you mean to keep. The dump never writes `owned`, so until then nothing is deleted.
 
-Secret variables come out as `secret: true` with no value, and a service connection's credential is listed by name under `secretParameters`. The live values stay where they are. The `AZDO_SECRET_...` variables are needed only to create a secret or to rotate one. [CLI.md](CLI.md) has the flags of `dump`, including `--format ts` for a TypeScript policy.
+A `pipelines` list in the dump is the exact set of pipelines that may use the resource, and an empty list means none may. Once the policy holds it, an apply removes a permission someone grants in the portal afterwards. Before the first apply, delete the `pipelines` field of each resource whose pipeline permissions people still grant by hand; the warden then leaves those permissions alone.
+
+Secret variables come out as `secret: true` with no value, and a service connection's credential is listed by name under `secretParameters`. The issuer and subject of a federated connection are left out, because the service assigns them. The live values stay where they are. The `AZDO_SECRET_...` variables are needed only to create a secret or to rotate one. [CLI.md](CLI.md) has the flags of `dump`, including `--format ts` for a TypeScript policy.
+
+## A federated service connection
+
+A service connection that uses workload identity federation and an identity you created yourself (`data.creationMode: Manual`) needs a federated credential in Microsoft Entra ID before a pipeline can use it. The service picks the credential's issuer and subject when it creates the connection, so the steps run in this order:
+
+1. Create the identity, an app registration or a managed identity, and note its application (client) id.
+2. Declare the connection with that id as `serviceprincipalid` and the tenant as `tenantid` ([POLICY.md](POLICY.md) has an example), and apply.
+3. Read the issuer and subject the service assigned. The connection's edit dialog in **Project settings** shows them, and a REST read of the connection returns them as `authorization.parameters.workloadIdentityFederationIssuer` and `workloadIdentityFederationSubject`.
+4. Add a federated credential to the identity with that issuer and subject and the audience `api://AzureADTokenExchange`.
+5. Give the identity a role on the subscription or resource group the connection targets.
+
+The warden does not write the federated credential or the role assignment. A dry run warns when a connection still uses the `vstoken.dev.azure.com` issuer, which retires on 2027-07-01, and when a rename would change the subject. After the service moves a connection to the Microsoft Entra issuer, or after such a rename, repeat steps 3 and 4.

@@ -9,6 +9,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import { seg } from "../reconcile/origin.js";
 import { PolicyValidationError, type PolicyIssue } from "./errors.js";
+import { connectionCredentialIssues } from "./connection-check.js";
 import { policyEntryIssues } from "./policy-check.js";
 
 /** Where the schema sits relative to this module: from `src/config/` in the repository, from `dist/` in the package. */
@@ -68,7 +69,7 @@ function issueOf(e: ErrorObject): PolicyIssue {
 /** The problems in `value` as a policy, or an empty list when it is valid. */
 export function policyIssues(value: unknown): PolicyIssue[] {
   const validate = validator();
-  if (validate(value)) return [...duplicateTaskChecks(value), ...policyEntryIssues(value)];
+  if (validate(value)) return [...duplicateTaskChecks(value), ...policyEntryIssues(value), ...connectionCredentialIssues(value)];
   return (validate.errors ?? []).map(issueOf);
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { inspect } from "node:util";
+import { AzureDevOpsApiError } from "./errors.js";
 
 const REDACTED = "[redacted]";
 
@@ -35,4 +36,17 @@ export function redact(text: string, values: readonly string[]): string {
     if (v.length > 0) out = out.split(v).join(REDACTED);
   }
   return out;
+}
+
+/** Runs `fn`; an error it throws has every `secrets` value replaced with `[redacted]` before it leaves. */
+export async function withoutSecrets<T>(secrets: readonly string[], fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (secrets.length === 0 || !(err instanceof Error)) throw err;
+    const message = redact(err.message, secrets);
+    if (message === err.message) throw err;
+    if (err instanceof AzureDevOpsApiError) throw new AzureDevOpsApiError(message, err.status, err.method, err.path);
+    throw new Error(message);
+  }
 }

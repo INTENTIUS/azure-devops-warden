@@ -187,9 +187,9 @@ describe("environments against the mock", () => {
     expect(`${r.stdout}${r.stderr}`).toContain("warning: environment prod: task check 'Exclusive lock' is not declared under checks.tasks and is left as it is");
   });
 
-  it("an unknown approver is an error naming it and nothing is written", async () => {
+  it("an unknown approver is a policy error naming it, exit 2 as for an unknown reviewer, and nothing is written", async () => {
     const r = await cli(["--mode", "apply"], policyDir(POLICY.replace("Release Approvers", "Nobody Here")));
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(2);
     expect(`${r.stdout}${r.stderr}`).toContain("approver 'Nobody Here' matches no user or group");
     expect((await mock.control.log()).filter((e) => e.method !== "GET")).toEqual([]);
   });

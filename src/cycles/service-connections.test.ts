@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { AzureDevOpsApiError } from "../auth/errors.js";
 import type { ServiceConnectionConfig } from "../config/types.js";
 import { serviceConnectionId } from "./_connections.js";
 import { serviceConnectionsCycle as cycle, secretEnvName } from "./service-connections.js";
@@ -122,6 +123,48 @@ describe("service-connections cycle", () => {
     expect(current.warnings).toEqual([]);
   });
 
+  it("never compares the issuer and subject the service assigns, and warns that a declared one is ignored", async () => {
+    const fed = endpoint({
+      authorization: {
+        scheme: "WorkloadIdentityFederation",
+        parameters: { tenantid: "t1", workloadIdentityFederationIssuer: "https://login.microsoftonline.com/t1/v2.0", workloadIdentityFederationSubject: "/eid1/sc/o1/c1" },
+      },
+    });
+    // A policy written by an earlier dump carries the issuer the connection had before it moved to the Entra issuer.
+    const desired = {
+      deploy: {
+        authorization: {
+          scheme: "WorkloadIdentityFederation",
+          parameters: { tenantid: "t1", workloadIdentityFederationIssuer: "https://vstoken.dev.azure.com/0000", workloadIdentityFederationSubject: "sc://acme/Platform/deploy" },
+        },
+      },
+    };
+    const { entries, warnings } = await plan(desired, [fed]);
+    expect(entries).toEqual([]);
+    expect(warnings).toEqual([
+      "service connection 'deploy' declares authorization.parameters.workloadIdentityFederationIssuer, which the service assigns; it is not compared or sent, so remove it from the policy",
+      "service connection 'deploy' declares authorization.parameters.workloadIdentityFederationSubject, which the service assigns; it is not compared or sent, so remove it from the policy",
+    ]);
+  });
+
+  it("warns that a rename changes the subject of a federated connection on the Azure DevOps issuer that it does not manage", async () => {
+    const fed = (subject: string, creationMode?: string) =>
+      endpoint({
+        authorization: { scheme: "WorkloadIdentityFederation", parameters: { tenantid: "t1", workloadIdentityFederationSubject: subject } },
+        data: creationMode === undefined ? {} : { creationMode },
+      });
+    const manual = await plan({ release: { previously: "deploy" } }, [fed("sc://acme/Platform/deploy", "Manual")]);
+    expect(manual.warnings).toEqual([
+      "renaming service connection 'deploy' to 'release' changes its federation subject from sc://acme/Platform/deploy to sc://acme/Platform/release; update the federated credential in Microsoft Entra ID to match",
+    ]);
+    const unknownMode = await plan({ release: { previously: "deploy" } }, [fed("sc://acme/Platform/deploy")]);
+    expect(unknownMode.warnings).toHaveLength(1);
+    const automatic = await plan({ release: { previously: "deploy" } }, [fed("sc://acme/Platform/deploy", "Automatic")]);
+    expect(automatic.warnings).toEqual([]);
+    const entra = await plan({ release: { previously: "deploy" } }, [fed("/eid1/sc/o1/c1", "Manual")]);
+    expect(entra.warnings).toEqual([]);
+  });
+
   it("warns on a dry run when a create lacks its secret variable", async () => {
     delete process.env.AZDO_SECRET_NEW_CONN;
     const { warnings } = await plan({ "new-conn": { type: "generic", secretParameters: ["password"] } }, []);
@@ -171,10 +214,40 @@ describe("service-connections apply", () => {
     });
   });
 
+  it("leaves the issuer and subject the service assigns out of a create", async () => {
+    const writes = await run(
+      {
+        ci: {
+          type: "azurerm",
+          authorization: { scheme: "WorkloadIdentityFederation", parameters: { tenantid: "t1", workloadIdentityFederationIssuer: "https://vstoken.dev.azure.com/0000", workloadIdentityFederationSubject: "sc://acme/Platform/ci" } },
+        },
+      },
+      [],
+    );
+    expect((writes[0]!.body as { authorization: unknown }).authorization).toEqual({ scheme: "WorkloadIdentityFederation", parameters: { tenantid: "t1" } });
+  });
+
   it("reads the secret of a create from AZDO_SECRET_<NAME>", async () => {
     process.env.AZDO_SECRET_NEW_CONN = "s3cret";
     const writes = await run({ "new-conn": { type: "generic", url: "https://x", authorization: { scheme: "UsernamePassword", parameters: { username: "bot" } }, secretParameters: ["password"] } }, []);
     expect((writes[0]!.body as { authorization: unknown }).authorization).toEqual({ scheme: "UsernamePassword", parameters: { username: "bot", password: "s3cret" } });
+  });
+
+  it("redacts a secret a create's error echoes back", async () => {
+    process.env.AZDO_SECRET_NEW_CONN = "s3cret-value";
+    const desired = { "new-conn": { type: "generic", url: "https://x", authorization: { scheme: "UsernamePassword", parameters: { username: "bot" } }, secretParameters: ["password"] } };
+    const client = fakeClient({
+      [`GET ${LIST}`]: [],
+      "GET _apis/projects": PROJECTS,
+      "POST _apis/serviceendpoint/endpoints": new AzureDevOpsApiError("400 Bad Request: password 's3cret-value' is not valid", 400, "POST", "_apis/serviceendpoint/endpoints"),
+    });
+    const scope = scopeOf(desired);
+    const live = await cycle.fetchLive({ client, scope, budget: makeBudget() }, desired);
+    const { entries } = cycle.diff(desired, live, diffContext(scope, []));
+    const err = await cycle.apply({ client, scope, budget: makeBudget() }, entries[0]!).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(AzureDevOpsApiError);
+    expect(String(err)).toContain("[redacted]");
+    expect(String(err)).not.toContain("s3cret-value");
   });
 
   it("fails a create whose variable is missing, naming it, and sends no write", async () => {
@@ -225,6 +298,28 @@ describe("service-connections apply", () => {
     const del = writes.find((w) => w.method === "DELETE")!;
     expect(del).toMatchObject({ path: `_apis/serviceendpoint/endpoints/${A}`, query: { projectIds: "p-platform" } });
     expect(del.query).not.toHaveProperty("deep");
+  });
+});
+
+describe("service-connections dump", () => {
+  it("leaves out the issuer and subject the service assigns to a federated connection", async () => {
+    const fed = endpoint({
+      authorization: {
+        scheme: "WorkloadIdentityFederation",
+        parameters: {
+          tenantid: "t1",
+          serviceprincipalid: "s1",
+          workloadIdentityFederationIssuer: "https://vstoken.dev.azure.com/0000",
+          workloadIdentityFederationIssuerType: "AzureDevOps",
+          workloadIdentityFederationSubject: "sc://acme/Platform/deploy",
+        },
+      },
+    });
+    const client = fakeClient({ [`GET ${LIST}`]: [fed] });
+    const part = await cycle.dump!({ client, scope: projectScope("Platform"), budget: makeBudget(), projects: ["Platform"] });
+    const deploy = (part.config as { serviceConnections: Record<string, ServiceConnectionConfig> }).serviceConnections.deploy!;
+    expect(deploy.authorization).toEqual({ scheme: "WorkloadIdentityFederation", parameters: { tenantid: "t1", serviceprincipalid: "s1" } });
+    expect(deploy.secretParameters).toBeUndefined();
   });
 });
 

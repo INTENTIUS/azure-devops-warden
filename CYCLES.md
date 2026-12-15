@@ -52,7 +52,7 @@ The `projects` section under an organization names its projects. This cycle read
 
 The cycle never deletes. It reads every project once, looks only at the declared names, and ignores the rest whatever `owned` holds.
 
-Both a create (202) and an update (200) answer with an operation reference, and the cycle polls `GET _apis/operations/{id}` until the status is `succeeded`. An operation that ends `failed` or `cancelled`, or is still running after two minutes, is a failed change: the apply prints it on stderr and the run exits 3. A create sends the name, the description and the Git source control type with a process template id, taken from the create sample in the reference; the process can be changed in the portal afterwards.
+Both a create (202) and an update (200) answer with an operation reference, and the cycle polls `GET _apis/operations/{id}` until the status is `succeeded`. An operation that ends `failed` or `cancelled`, or is still running after two minutes, is a failed change: the apply prints it on stderr and the run exits 3. A create sends the name, the description and the Git source control type with the process template id from the create sample in the reference, which is the Scrum process; the process can be changed in the portal afterwards.
 
 The warden reads visibility and never writes it. The update reference names only the name, the abbreviation and the description as fields an update changes. A declared project whose live visibility is `public` adds a warning line:
 
@@ -258,7 +258,11 @@ Creating a connection that has `secretParameters` reads each secret from the env
 
 Sharing into a project sends one `PATCH` with a project reference, and removing a project from `sharedWith` sends one `DELETE` with that project's id in `projectIds`. A connection the policy does not name is removed from the declaring project only when the organization's `owned` lists `service-connection`, and removing the last project reference deletes the connection. A delete sends `projectIds` and never `deep`, so a service principal in Microsoft Entra that the connection may have created stays. Declare a connection in the project that owns it and share it with `sharedWith`, because a project that receives a share and also declares the connection manages the same object from two places.
 
-The cycle reports two things and writes neither. A connection with `isReady` false gives a warning that names it and its `operationStatus`; a service connection has no `isDisabled` field. A federated connection whose issuer is on `vstoken.dev.azure.com` also gives a warning, since that issuer retires on 2027-07-01.
+The issuer, issuer type and subject of a federated connection's credential (`workloadIdentityFederationIssuer`, `workloadIdentityFederationIssuerType` and `workloadIdentityFederationSubject`) are assigned by the service and returned in `authorization.parameters`. The cycle never compares them and never sends a declared value: a create leaves them out, and an update repeats them as the API returned them. `dump` does not write them.
+
+The cycle reports these and writes none of them. A connection with `isReady` false gives a warning that names it and its `operationStatus`; a service connection has no `isDisabled` field. A federated connection whose live issuer is on `vstoken.dev.azure.com` gives a warning, since that issuer retires on 2027-07-01. A policy that declares one of the three federation parameters gets a warning that it is ignored. A rename of a federated connection whose subject is `sc://<organization>/<project>/<connection>` and whose `data.creationMode` is not `Automatic` gives a warning with the old and the new subject, because the federated credential in Microsoft Entra ID has to change with it.
+
+A create that fails with an error that echoes a secret read from `AZDO_SECRET_...` has the value replaced with `[redacted]` before the error is printed, as for a variable group.
 
 The Terraform provider has one `azuredevops_serviceendpoint_<type>` resource per endpoint type, whose arguments are this cycle's `type`, `url`, `description`, authorization settings and `data`.
 
@@ -367,7 +371,18 @@ The Terraform resource `azuredevops_pipeline_authorization` takes the resource's
 
 ## Not held
 
-Some of the strongest controls in Azure DevOps have no documented REST API, so no cycle reads or writes them, and a clean `reconcile` says nothing about them. `azure-devops-warden report` lists every row below with the page to check it on ([CLI.md](CLI.md)).
+Some of the strongest controls in Azure DevOps have no documented REST API, or only a preview one, so no cycle reads or writes them, and a clean `reconcile` says nothing about them. `azure-devops-warden report` lists every row below with the page to check it on ([CLI.md](CLI.md)).
+
+The table is not everything the warden leaves alone. These have REST APIs, and no cycle above holds them either:
+
+- Git security permissions and group membership
+- role assignments on service connections, environments, variable groups and agent pools
+- checks on resources other than environments
+- secure files
+- audit streams
+- extensions
+
+The report names them in one sentence below its table rather than as rows.
 
 | Setting | Where to check it | Why the warden does not hold it |
 |---|---|---|
@@ -378,8 +393,8 @@ Some of the strongest controls in Azure DevOps have no documented REST API, so n
 | External guest access | Organization settings > Policies > User policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/add-external-user) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
 | Request access | Organization settings > Policies > User policies; [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/disable-request-access-policy) | The organization Policies page has no documented REST API, so the policy can be neither read nor written. |
 | Tenant personal access token policies (global PAT creation, full-scoped PATs, maximum lifespan, glob PATs) | Organization settings > Microsoft Entra > Tenant policies (set by a tenant administrator); [documentation](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/manage-pats-with-policies-for-administrators) | These policies belong to the Microsoft Entra tenant and have no documented REST API in Azure DevOps. |
-| Advanced Security enablement for the organization | Organization settings > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the organization level. |
-| Advanced Security enablement for a project | Project settings > Repos > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the project level. |
-| Advanced Security enablement for a repository | Project settings > Repos > Repositories > the repository > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | Advanced Security enablement has no documented REST API at the repository level. |
+| Advanced Security enablement for the organization | Organization settings > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | The REST API for Advanced Security enablement at the organization level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it. |
+| Advanced Security enablement for a project | Project settings > Repos > Repositories > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | The REST API for Advanced Security enablement at the project level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it. |
+| Advanced Security enablement for a repository | Project settings > Repos > Repositories > the repository > Settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features) | The REST API for Advanced Security enablement at the repository level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it. |
 | Copilot code review enablement | Organization settings > Repos > Repositories, then the project and repository settings; [documentation](https://learn.microsoft.com/en-us/azure/devops/repos/git/copilot-code-reviews) | The organization, project and repository switches for Copilot code review have no documented REST API. |
 | Artifacts public-registry protection (externally sourced versions from upstream sources) | Artifacts > the feed > Feed settings > Upstream sources; [documentation](https://learn.microsoft.com/en-us/azure/devops/artifacts/concepts/upstream-behavior) | The protection that blocks externally sourced versions of a package has no documented REST API. |

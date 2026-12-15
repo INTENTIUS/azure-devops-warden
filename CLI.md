@@ -61,6 +61,8 @@ dry run (nothing is written) for organization acme
 
 A cycle may add a line `<scope> <cycle>: warning: <text>` for something it reports and does not change, such as a public project. A warning does not change the exit code.
 
+A cycle that left declared objects out of its plan because of a mistake in the policy, such as a reviewer that matches no identity, never says `no changes`. Its summary line reads `<scope> <cycle>: <n> errors left declared entries unplanned, and nothing else changes`, or adds `; <n> errors left declared entries unplanned` to the counts, and each error goes to stderr.
+
 A scope is written as its id, such as `project:acme/Platform`, and values as JSON, so a string keeps its quotes.
 
 Every plan line names the scope, the cycle, the change (`create`, `update` or `delete`), the object's type and name, and the field with its live and declared values. An update prints a line per field it changes, a create a line per field it sets, and a delete one line. When the policy is a folded `.ts` file, the line ends with `<-` and the place that set the value. That is `direct` for a value written in the policy itself; for a value a helper produced it names the helper and the argument or line to edit.
@@ -95,7 +97,7 @@ A blocked cycle writes nothing in that scope, prints `blocked by a guardrail, no
 |---|---|
 | 0 | The run finished. A dry run that found drift exits 0. |
 | 1 | A guardrail blocked a cycle's apply. This takes precedence over code 3. |
-| 2 | Bad arguments or a bad policy: a missing or unknown flag, a variable that is not set, an organization URL outside Azure DevOps Services, an unknown cycle name, no policy file, or a policy that does not validate. Nothing was sent. |
+| 2 | Bad arguments or a bad policy: a missing or unknown flag, a variable that is not set, an organization URL outside Azure DevOps Services, an unknown cycle name, no policy file, or a policy that does not validate. Nothing was sent. A name in the policy that the organization cannot resolve, such as an environment approver or a branch policy reviewer that matches no identity, also exits 2, after the reads; the objects that name it are not written. |
 | 3 | A cycle errored in some scope, a change failed, the identity was refused (HTTP 401, 403, or a sign-in page or a redirect to it), or the request budget ran out before the run finished. The message for a spent budget names `--request-budget`. |
 
 ## repos

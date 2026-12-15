@@ -20,7 +20,9 @@
  * cycle therefore never diffs a field the API returns as null, never sends a
  * secret in an update, and reads a secret only for a create, from the
  * environment. A connection that uses workload identity federation holds no
- * secret and is written whole.
+ * secret and is written whole, except for the issuer and subject of its
+ * federated credential, which the service assigns and the cycle never sends
+ * from the policy.
  *
  * A delete passes `projectIds` and never `deep`, so the service principal in
  * Microsoft Entra is not removed. Removing a connection from its last project
@@ -30,11 +32,14 @@
 
 import type { ChangeSetEntry, FieldChange } from "@intentius/chant/reconcile";
 import { AzureDevOpsApiError } from "../auth/errors.js";
+import { withoutSecrets } from "../auth/secret.js";
+import { CREDENTIAL_PARAMETER, secretEnvName } from "../config/connection-check.js";
 import type { ServiceConnectionConfig } from "../config/types.js";
 import { isNotFound, deepEqual, defineCycle, diffNamed, policyFieldPath, projectApi } from "./_shared.js";
 import { listServiceEndpoints, type ApiProjectReference, type ApiServiceEndpoint } from "./_connections.js";
 
 export { serviceConnectionId, serviceConnectionIds } from "./_connections.js";
+export { secretEnvName } from "../config/connection-check.js";
 
 /** The authorization scheme that holds no secret. */
 export const FEDERATION_SCHEME = "WorkloadIdentityFederation";
@@ -44,6 +49,15 @@ const RETIRING_ISSUER_HOST = "vstoken.dev.azure.com";
 const RETIRING_ISSUER_DATE = "2027-07-01";
 
 const ENDPOINTS = "_apis/serviceendpoint/endpoints";
+
+/**
+ * The authorization parameters the service assigns to a federated connection
+ * and returns on a read: the issuer, its type and the subject of the federated
+ * credential. They change when the service moves a connection to the Entra
+ * issuer, so the cycle never compares or sends them, and `dump` leaves them out.
+ */
+const SERVICE_ASSIGNED_PARAMETERS = ["workloadIdentityFederationIssuer", "workloadIdentityFederationIssuerType", "workloadIdentityFederationSubject"];
+const isServiceAssigned = (parameter: string): boolean => SERVICE_ASSIGNED_PARAMETERS.some((p) => lower(p) === lower(parameter));
 
 /** A connection as the cycle compares it. Ids ride along for the writes and are never compared. */
 export interface LiveConnection {
@@ -68,13 +82,8 @@ export interface LiveConnection {
 type Desired = ServiceConnectionConfig;
 
 const lower = (s: string): string => s.toLowerCase();
-const isFederated = (scheme: string | null | undefined): boolean => scheme !== undefined && scheme !== null && lower(scheme) === lower(FEDERATION_SCHEME);
 
-/** The environment variable a secret parameter of a create is read from. */
-export function secretEnvName(connection: string, parameter: string, several: boolean): string {
-  const norm = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, "_");
-  return `AZDO_SECRET_${norm(connection)}${several ? `_${norm(parameter)}` : ""}`;
-}
+const isFederated = (scheme: string | null | undefined): boolean => scheme !== undefined && scheme !== null && lower(scheme) === lower(FEDERATION_SCHEME);
 
 /** The secret parameters a create needs and the variables that carry them. */
 function secretVariables(name: string, d: Desired): Array<{ parameter: string; variable: string }> {
@@ -124,6 +133,24 @@ function issuerHost(url: unknown): string | undefined {
 }
 
 /**
+ * The subject a rename to `name` gives a federated connection on the Azure
+ * DevOps issuer, whose subject is `sc://<organization>/<project>/<connection>`,
+ * or undefined when the rename leaves the subject as it is. The Entra issuer's
+ * subject carries the connection's id and does not change. A connection whose
+ * identity Azure DevOps created (`data.creationMode` Automatic) has its
+ * federated credential kept in step by the service.
+ */
+function renamedSubject(l: LiveConnection, name: string): string | undefined {
+  if (l.name === name || !isFederated(l.scheme)) return undefined;
+  const subject = l.parameters.workloadIdentityFederationSubject;
+  if (typeof subject !== "string" || !lower(subject).startsWith("sc://")) return undefined;
+  if (lower(l.data.creationMode ?? "") === "automatic") return undefined;
+  const tail = `/${l.name}`;
+  if (!lower(subject).endsWith(lower(tail))) return undefined;
+  return `${subject.slice(0, subject.length - tail.length)}/${name}`;
+}
+
+/**
  * The declared fields that differ from the live connection. A field the API
  * returns as null is skipped, and so is a declared secret parameter. A
  * parameter the live connection does not carry at all is skipped too, since a
@@ -141,7 +168,7 @@ function compareFields(d: Desired, l: LiveConnection, own: string[]): FieldChang
   add("authorization.scheme", d.authorization?.scheme, l.scheme);
   const secret = new Set((d.secretParameters ?? []).map(lower));
   for (const [k, v] of Object.entries(d.authorization?.parameters ?? {})) {
-    if (secret.has(lower(k)) || !(k in l.parameters) || l.parameters[k] === null) continue;
+    if (secret.has(lower(k)) || isServiceAssigned(k) || !(k in l.parameters) || l.parameters[k] === null) continue;
     add(`authorization.parameters.${k}`, v, l.parameters[k]);
   }
   for (const [k, v] of Object.entries(d.data ?? {})) add(`data.${k}`, v, l.data[k] === undefined ? undefined : l.data[k]);
@@ -240,10 +267,19 @@ export const serviceConnectionsCycle = defineCycle({
       } else if (l.isReady === false) {
         warnings.push(`service connection '${l.name}' is not ready (operationStatus: ${operationText(l.operationStatus)})`);
       }
-      const scheme = l?.scheme ?? d.authorization?.scheme;
-      const issuer = l?.parameters.workloadIdentityFederationIssuer ?? d.authorization?.parameters?.workloadIdentityFederationIssuer;
-      if (isFederated(scheme) && issuerHost(issuer) === RETIRING_ISSUER_HOST) {
-        warnings.push(`service connection '${l?.name ?? name}' uses the issuer ${issuer}, and the ${RETIRING_ISSUER_HOST} issuer retires on ${RETIRING_ISSUER_DATE}`);
+      for (const k of Object.keys(d.authorization?.parameters ?? {}).filter(isServiceAssigned)) {
+        warnings.push(`service connection '${name}' declares authorization.parameters.${k}, which the service assigns; it is not compared or sent, so remove it from the policy`);
+      }
+      // The issuer is read from the live connection only: the service assigns it, and a create never sends one.
+      const issuer = l?.parameters.workloadIdentityFederationIssuer;
+      if (l !== undefined && isFederated(l.scheme) && issuerHost(issuer) === RETIRING_ISSUER_HOST) {
+        warnings.push(`service connection '${l.name}' uses the issuer ${issuer}, and the ${RETIRING_ISSUER_HOST} issuer retires on ${RETIRING_ISSUER_DATE}`);
+      }
+      const subject = l === undefined ? undefined : renamedSubject(l, name);
+      if (l !== undefined && subject !== undefined) {
+        warnings.push(
+          `renaming service connection '${l.name}' to '${name}' changes its federation subject from ${l.parameters.workloadIdentityFederationSubject} to ${subject}; update the federated credential in Microsoft Entra ID to match`,
+        );
       }
     }
     return { entries, managedCounts: { "service-connection": managed }, warnings };
@@ -273,22 +309,26 @@ export const serviceConnectionsCycle = defineCycle({
         const id = await client.projectId(project, budget);
         refs.push({ name, ...(d.description === undefined ? {} : { description: d.description }), projectReference: { id, name: project } });
       }
-      const parameters = { ...(d.authorization?.parameters ?? {}), ...secrets };
-      await client.send(
-        "POST",
-        "serviceEndpoints",
-        ENDPOINTS,
-        {
-          name,
-          type: d.type,
-          ...(d.url === undefined ? {} : { url: d.url }),
-          ...(d.description === undefined ? {} : { description: d.description }),
-          owner: "library",
-          authorization: { scheme, parameters },
-          data: d.data ?? {},
-          serviceEndpointProjectReferences: refs,
-        },
-        budget,
+      const declared = Object.entries(d.authorization?.parameters ?? {}).filter(([k]) => !isServiceAssigned(k));
+      const parameters = { ...Object.fromEntries(declared), ...secrets };
+      // A 400 may echo a parameter's value; no secret read from the environment leaves in an error.
+      await withoutSecrets(Object.values(secrets), () =>
+        client.send(
+          "POST",
+          "serviceEndpoints",
+          ENDPOINTS,
+          {
+            name,
+            type: d.type,
+            ...(d.url === undefined ? {} : { url: d.url }),
+            ...(d.description === undefined ? {} : { description: d.description }),
+            owner: "library",
+            authorization: { scheme, parameters },
+            data: d.data ?? {},
+            serviceEndpointProjectReferences: refs,
+          },
+          budget,
+        ),
       );
       return;
     }
@@ -368,7 +408,8 @@ export const serviceConnectionsCycle = defineCycle({
    * Every connection the project holds, shared ones included, with the
    * projects it is shared into by name. A credential is never written: an
    * authorization parameter the API returns as null, or whose name reads as
-   * a credential, is listed in `secretParameters` with no value.
+   * a credential, is listed in `secretParameters` with no value. The issuer
+   * and subject the service assigns to a federated connection are left out.
    */
   async dump({ client, scope, budget }) {
     const own = lower(scope.project);
@@ -382,6 +423,7 @@ export const serviceConnectionsCycle = defineCycle({
       const parameters: Record<string, string> = {};
       const secret: string[] = [];
       for (const [k, v] of Object.entries(e.authorization?.parameters ?? {})) {
+        if (isServiceAssigned(k)) continue;
         if (v === null || CREDENTIAL_PARAMETER.test(k)) secret.push(k);
         else if (typeof v === "string") parameters[k] = v;
       }
@@ -400,6 +442,3 @@ export const serviceConnectionsCycle = defineCycle({
     return { config: Object.keys(out).length === 0 ? {} : { serviceConnections: out } };
   },
 });
-
-/** An authorization parameter whose name reads as a credential. `dump` never writes its value, whatever the API returns. */
-const CREDENTIAL_PARAMETER = /(key|password|secret|token|certificate)$/i;

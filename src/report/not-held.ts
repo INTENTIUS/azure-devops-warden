@@ -1,6 +1,8 @@
 /**
- * The settings no cycle holds: they have no documented REST API, so the
- * warden neither reads nor writes them. `report` lists every row, and the
+ * The settings no cycle holds, among the strongest controls in Azure DevOps:
+ * they have no documented REST API, or only a preview one, so the warden
+ * neither reads nor writes them. It is not a list of everything the warden
+ * leaves alone; `NOT_HELD_STATEMENT` in `report.ts` names the rest. `report` lists every row, and the
  * "Not held" section of CYCLES.md carries the same rows. A new row here is
  * a row in the report with no other edit; a test checks the report against
  * this table.
@@ -76,21 +78,21 @@ export const NOT_HELD: readonly NotHeldSetting[] = [
     setting: "Advanced Security enablement for the organization",
     page: "Organization settings > Repositories > Settings",
     docs: `${L}/repos/security/configure-github-advanced-security-features`,
-    why: "Advanced Security enablement has no documented REST API at the organization level.",
+    why: "The REST API for Advanced Security enablement at the organization level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it.",
   },
   {
     id: "advanced-security-project",
     setting: "Advanced Security enablement for a project",
     page: "Project settings > Repos > Repositories > Settings",
     docs: `${L}/repos/security/configure-github-advanced-security-features`,
-    why: "Advanced Security enablement has no documented REST API at the project level.",
+    why: "The REST API for Advanced Security enablement at the project level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it.",
   },
   {
     id: "advanced-security-repository",
     setting: "Advanced Security enablement for a repository",
     page: "Project settings > Repos > Repositories > the repository > Settings",
     docs: `${L}/repos/security/configure-github-advanced-security-features`,
-    why: "Advanced Security enablement has no documented REST API at the repository level.",
+    why: "The REST API for Advanced Security enablement at the repository level is a 7.2 preview on advsec.dev.azure.com, and no cycle holds it.",
   },
   {
     id: "copilot-code-review",
