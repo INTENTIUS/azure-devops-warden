@@ -99,6 +99,9 @@ export function policyEntryIssues(policy: unknown): PolicyIssue[] {
       const repos = isObj(p.repos) ? p.repos : {};
       for (const [repo, r] of Object.entries(repos)) {
         if (!isObj(r)) continue;
+        if (r.initialize === true && r.defaultBranch === undefined) {
+          out.push({ path: pathOf([...base, "repos", repo, "initialize"]), message: "initialize commits to the default branch, so the repository also declares defaultBranch" });
+        }
         checkList(r.branchPolicies, [...base, "repos", repo, "branchPolicies"], "branch", true, out);
         checkList(r.repoPolicies, [...base, "repos", repo, "repoPolicies"], "repo", true, out);
       }

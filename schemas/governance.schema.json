@@ -235,6 +235,7 @@
       "properties": {
         "previously": { "type": "string", "description": "The repository's former name; a rename is planned as an update" },
         "defaultBranch": { "type": "string", "description": "Default branch; main is sent as refs/heads/main" },
+        "initialize": { "type": "boolean", "description": "Make one commit on defaultBranch when the warden creates the repository, so the branch exists; needs defaultBranch. A repository that exists is never written to." },
         "archived": { "type": "boolean", "description": "True disables the repository (isDisabled)" },
         "branchPolicies": { "type": "array", "items": { "$ref": "#/$defs/BranchPolicyConfig" } },
         "repoPolicies": { "type": "array", "items": { "$ref": "#/$defs/RepoPolicyConfig" } },

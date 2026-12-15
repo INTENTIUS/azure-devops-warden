@@ -237,3 +237,26 @@ describe("the client against the mock", () => {
     expect(await mock.control.log()).toHaveLength(1);
   });
 });
+
+describe("the mock's pushes route", () => {
+  const ZERO = "0".repeat(40);
+  const push = (ref: string, oldObjectId: string) => ({
+    refUpdates: [{ name: ref, oldObjectId }],
+    commits: [{ comment: "Initial commit", changes: [{ changeType: "add", item: { path: "/README.md" }, newContent: { content: "x", contentType: "rawtext" } }] }],
+  });
+
+  it("the first push to an empty repository answers as the reference does and makes the branch the default; a second with the zero id is refused", async () => {
+    const { c } = client();
+    const base = projectPath("Platform", "_apis/git/repositories");
+    const made = await c.send<Repo>("POST", "repositories", base, { name: "fresh", project: { id: (await c.projectId("Platform", budget())) } }, budget());
+    expect(made.defaultBranch).toBeUndefined();
+    const out = await c.send<{ commits: Array<{ commitId: string; parents: string[] }>; refUpdates: Array<{ repositoryId: string; name: string; oldObjectId: string; newObjectId: string }>; pushId: number }>(
+      "POST", "pushes", `${base}/${made.id}/pushes`, push("refs/heads/main", ZERO), budget(),
+    );
+    expect(out.pushId).toBeGreaterThan(0);
+    expect(out.commits[0].parents).toEqual([]);
+    expect(out.refUpdates[0]).toMatchObject({ repositoryId: made.id, name: "refs/heads/main", oldObjectId: ZERO, newObjectId: out.commits[0].commitId });
+    expect((await repo(c, "Platform", "fresh")).defaultBranch).toBe("refs/heads/main");
+    await expect(c.send("POST", "pushes", `${base}/${made.id}/pushes`, push("refs/heads/main", ZERO), budget())).rejects.toThrow(/409|already been updated/);
+  });
+});

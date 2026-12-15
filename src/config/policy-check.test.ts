@@ -9,6 +9,15 @@ import { policyIssues } from "./validate.js";
 const policy = (project: Record<string, unknown>) => ({ orgs: { acme: { projects: { Platform: project } } } });
 const at = "orgs.acme.projects.Platform";
 
+describe("repos initialize at load", () => {
+  it("needs defaultBranch", () => {
+    expect(policyIssues(policy({ repos: { docs: { initialize: true } } }))).toEqual([
+      expect.objectContaining({ path: `${at}.repos.docs.initialize`, message: expect.stringContaining("also declares defaultBranch") }),
+    ]);
+    expect(policyIssues(policy({ repos: { docs: { initialize: true, defaultBranch: "main" }, other: { initialize: false } } }))).toEqual([]);
+  });
+});
+
 describe("branchPolicies and repoPolicies at load", () => {
   it("two declared entries with the same key exit 2 at load, naming both", async () => {
     const dir = mkdtempSync(join(tmpdir(), "adw-policy-check-"));

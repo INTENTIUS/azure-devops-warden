@@ -7,7 +7,7 @@ A cycle reconciles one section of the policy in one kind of scope. `reconcile` r
 | Cycle | Scope | Verb | Endpoints | api-version | Preview | `owned` names | Terraform provider resources |
 |---|---|---|---|---|---|---|---|
 | `projects` | org | `org-unit` | `GET` and `POST _apis/projects`, `PATCH _apis/projects/{id}`, `GET _apis/operations/{id}` | `7.1` | no | none | `azuredevops_project` |
-| `repos` | project | `org-unit` | `GET` and `POST {project}/_apis/git/repositories`, `PATCH {project}/_apis/git/repositories/{id}`, `GET _apis/projects` | `7.1` | no | none | `azuredevops_git_repository` |
+| `repos` | project | `org-unit` | `GET` and `POST {project}/_apis/git/repositories`, `PATCH` and `GET {project}/_apis/git/repositories/{id}`, `POST {project}/_apis/git/repositories/{id}/pushes`, `GET _apis/projects` | `7.1` | no | none | `azuredevops_git_repository` |
 | `pipeline-settings` | project | `policy-guardrail` | `GET` and `PATCH {project}/_apis/build/generalsettings` | `7.1` | no | none | `azuredevops_project_pipeline_settings` |
 | `branch-policies` | project | `policy-guardrail` | `GET` and `POST {project}/_apis/policy/configurations`, `PUT` and `DELETE {project}/_apis/policy/configurations/{id}`, `GET {project}/_apis/policy/types`, `GET {project}/_apis/git/repositories`, `GET {project}/_apis/build/definitions`, `GET _apis/identities` on `vssps.dev.azure.com` | `7.1` | no | `branch-policy` | `azuredevops_branch_policy_min_reviewers`, `azuredevops_branch_policy_build_validation`, `azuredevops_branch_policy_auto_reviewers`, `azuredevops_branch_policy_comment_resolution`, `azuredevops_branch_policy_work_item_linking`, `azuredevops_branch_policy_merge_types`, `azuredevops_branch_policy_status_check` |
 | `repo-policies` | project | `policy-guardrail` | `GET` and `POST {project}/_apis/policy/configurations`, `PUT` and `DELETE {project}/_apis/policy/configurations/{id}`, `GET {project}/_apis/policy/types`, `GET {project}/_apis/git/repositories` | `7.1` | no | `repo-policy` | `azuredevops_repository_policy_case_enforcement`, `azuredevops_repository_policy_max_file_size`, `azuredevops_repository_policy_max_path_length`, `azuredevops_repository_policy_reserved_names` |
@@ -70,13 +70,18 @@ A project's `repos` section is keyed by repository name. The list call documents
 
 | Field | Meaning |
 |---|---|
-| `defaultBranch` | Written as `main`, compared and sent as `refs/heads/main`. A full `refs/` name is kept as written. The branch must exist in the repository. |
+| `defaultBranch` | Written as `main`, compared and sent as `refs/heads/main`. A full `refs/` name is kept as written. The branch must exist in the repository, or the repository is created with `initialize`. |
+| `initialize` | True makes the warden commit once to `defaultBranch` when it creates the repository, so the branch exists. It needs `defaultBranch`. |
 | `archived` | True disables the repository (`isDisabled` in the API), false enables it. The policy says `archived` for a disabled repository, as the policies of the other forges do. |
 | `previously` | The former name; a rename is one update whose first field is `name`. |
 
 A declared repository that does not exist is created, with a second request to set `defaultBranch` or `archived` when the policy gives one. A repository the policy does not name is in no change, and `owned` does not alter that.
 
-The service sets a default branch only to a branch the repository has. A repository with no commits has no branch. For it the change fails with the service's `TF401020` message naming the ref, and the run exits 3. A repository created by the warden is empty, so a `defaultBranch` declared on it fails the same way until the branch is pushed. A later run then sets it. `archived` on a new repository is written on its own and is not lost to that failure.
+The service sets a default branch only to a branch the repository has, and a repository with no commits has none. On an existing repository like that, the change fails with the service's `TF401020` message naming the ref, and the run exits 3. The warden creates repositories empty, so a `defaultBranch` declared on a new one cannot be set until the branch exists. The plan says so in a warning, the create is sent without the default branch, and the run exits 0. Once someone has pushed the branch, a later run sets it.
+
+With `initialize: true` and a `defaultBranch`, a new repository is made in one apply. After the create, the warden sends one push to `POST {project}/_apis/git/repositories/{id}/pushes`. It names `refs/heads/<branch>` with an old object id of forty zeros, and carries one commit, `Initial commit`, that adds `/README.md` holding `# <repository name>`. That call takes the `vso.code_write` scope, which the `vso.code_manage` scope of this cycle includes. The warden then reads the repository and sets the default branch only if the service has not already made the pushed branch the default. `archived` is written last, because a disabled repository takes no push.
+
+The push belongs to the create and to nothing else. A repository that exists is never pushed to, whatever it declares, and no file content is written after that first commit. The old object id of zeros says the branch is new, so the push cannot move a branch that is there.
 
 When the project does not exist under its declared name, a dry run reads it under `previously`; a project with `create: true` is read as having no repositories; any other missing project is reported. In an apply the `projects` cycle runs first, so a created or renamed project is there when this cycle runs.
 

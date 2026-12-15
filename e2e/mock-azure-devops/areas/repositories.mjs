@@ -8,6 +8,7 @@
  *   PATCH  {project}/_apis/git/repositories/{repositoryId}   update name, defaultBranch, isDisabled
  *   DELETE {project}/_apis/git/repositories/{repositoryId}
  *   POST   {project}/_apis/git/repositories/{repositoryId}/pushes   push: each ref update makes its branch
+ *   GET    {project}/_apis/git/repositories/{repositoryId}/refs     list, with `filter`
  *   POST   {project}/_apis/git/repositories/{repositoryId}/refs     create, move or delete branches
  *
  * Update and delete take the repository id (a UUID), as the reference says.
@@ -223,10 +224,26 @@ export default {
           if (typeof u?.name !== "string" || !u.name.startsWith("refs/heads/")) return badRequest(`The ref name ${u?.name} is not valid.`);
           const old = hasBranch(r, u.name) ? r.branches.get(u.name.toLowerCase()).commit : ZERO;
           if ((u.oldObjectId ?? ZERO) !== old) return { status: 409, body: { message: `TF401028: The reference ${u.name} has already been updated by another client.` } };
-          out.push({ name: u.name, oldObjectId: old, newObjectId: addBranch(r, u.name) });
+          out.push({ repositoryId: r.id, name: u.name, oldObjectId: old, newObjectId: addBranch(r, u.name) });
         }
         if (!r.defaultBranch) r.defaultBranch = out[0].name;
-        return ok({ pushId: ++commitSeq, commits: out.map((u) => ({ commitId: u.newObjectId })), refUpdates: out, repository: repoView(ctx.org, r) }, 201);
+        return ok({ pushId: ++commitSeq, commits: out.map((u) => ({ commitId: u.newObjectId, comment: ctx.body.commits[0].comment, parents: u.oldObjectId === ZERO ? [] : [u.oldObjectId] })), refUpdates: out, repository: repoView(ctx.org, r) }, 201);
+      },
+    },
+    {
+      method: "GET",
+      path: "{project}/_apis/git/repositories/{repositoryId}/refs",
+      area: "refs",
+      handle(ctx) {
+        const { p, res } = projectOr404(ctx);
+        if (res) return res;
+        const r = findRepo(ctx.org, p, ctx.params.repositoryId);
+        if (!r) return notFound(`TF401019: The Git repository with name or identifier ${ctx.params.repositoryId} does not exist.`);
+        const filter = ctx.query.get("filter") ?? "";
+        const value = [...r.branches.values()]
+          .filter((b) => b.name.startsWith("refs/") && b.name.slice("refs/".length).toLowerCase().startsWith(filter.toLowerCase()))
+          .map((b) => ({ name: b.name, objectId: b.commit }));
+        return ok({ count: value.length, value });
       },
     },
     {
